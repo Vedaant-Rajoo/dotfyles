@@ -549,6 +549,15 @@
       "skillFolderHash": "631930d487cf9871128f582d309531481d26cabe",
       "installedAt": "2026-12-01T19:19:56.693Z",
       "updatedAt": "2026-12-01T19:19:56.693Z"
+    },
+    "guide-me": {
+      "source": "raisiqueira/guide-me-skill",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/raisiqueira/guide-me-skill.git",
+      "skillPath": "skills/guide-me/SKILL.md",
+      "skillFolderHash": "9138fa33943b1d7b8ffb6db63f4c1a56c1d71d22",
+      "installedAt": "2026-12-02T13:15:59.984Z",
+      "updatedAt": "2026-12-02T13:15:59.984Z"
     }
   },
   "dismissed": {}
