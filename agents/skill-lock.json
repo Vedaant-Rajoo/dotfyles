@@ -46,10 +46,10 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git",
       "skillPath": "skills/engineering/domain-modeling/SKILL.md",
-      "skillFolderHash": "ea30ee454ba264543dbe40737973b1a5afb9f0e6",
+      "skillFolderHash": "e6ad07cda2c7debcb9cdcf796d6101898b4eb158",
       "pluginName": "mattpocock-skills",
       "installedAt": "2026-10-22T03:32:11.813Z",
-      "updatedAt": "2026-10-22T03:50:59.881Z"
+      "updatedAt": "2026-12-01T13:16:10.944Z"
     },
     "grill-with-docs": {
       "source": "mattpocock/skills",
@@ -66,10 +66,10 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git",
       "skillPath": "skills/engineering/implement/SKILL.md",
-      "skillFolderHash": "4804b466ab26c9b9d8d42917547db133d1f20a9f",
+      "skillFolderHash": "40ddffb52da65368e3377acaa3fbc7b5683dc304",
       "pluginName": "mattpocock-skills",
       "installedAt": "2026-10-22T03:32:11.813Z",
-      "updatedAt": "2026-10-22T03:50:59.883Z"
+      "updatedAt": "2026-12-01T13:16:10.946Z"
     },
     "implement-spec": {
       "source": "mattpocock/skills",
@@ -135,10 +135,10 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git",
       "skillPath": "skills/engineering/setup-matt-pocock-skills/SKILL.md",
-      "skillFolderHash": "b644b684781fd5baae57f6be000a180a4d4448d7",
+      "skillFolderHash": "edea9f8e67fbcf585ec0f84af6bc9b9f2eadd83f",
       "pluginName": "mattpocock-skills",
       "installedAt": "2026-10-22T03:32:11.815Z",
-      "updatedAt": "2026-11-03T16:32:52.808Z"
+      "updatedAt": "2026-12-01T13:16:10.946Z"
     },
     "tdd": {
       "source": "mattpocock/skills",
@@ -165,10 +165,10 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/mattpocock/skills.git",
       "skillPath": "skills/engineering/to-tickets/SKILL.md",
-      "skillFolderHash": "2dee20ad722a31c04ededf9f2d83842473573045",
+      "skillFolderHash": "bf9012dd0781987ec693a52e3820f0dffc954824",
       "pluginName": "mattpocock-skills",
       "installedAt": "2026-10-22T03:32:11.816Z",
-      "updatedAt": "2026-10-22T03:50:59.887Z"
+      "updatedAt": "2026-12-01T13:16:10.947Z"
     },
     "triage": {
       "source": "mattpocock/skills",
@@ -378,6 +378,15 @@
       "skillFolderHash": "c324766201c87d93d6352af9f352351e6b0be030",
       "installedAt": "2026-11-11T04:20:32.947Z",
       "updatedAt": "2026-11-11T05:02:08.868Z"
+    },
+    "writing-tests": {
+      "source": "rileyhilliard/claude-essentials",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/rileyhilliard/claude-essentials.git",
+      "skillPath": "plugins/ce/skills/writing-tests/SKILL.md",
+      "skillFolderHash": "508bbbd2e11963e4a29d5098a0fa5fb888b4a4b9",
+      "installedAt": "2026-11-28T09:06:09.614Z",
+      "updatedAt": "2026-12-01T13:16:18.258Z"
     },
     "animate": {
       "source": "emilkowalski/skills",
