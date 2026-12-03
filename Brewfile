@@ -77,17 +77,14 @@ cask "karabiner-elements"
 cask "markedit"
 cask "omniwm"
 cask "raycast"
-cask "rectangle-pro"
 cask "shottr"
 cask "cristipufu/tap/strata", trusted: true
 cask "vorssaint"
-cask "wallspace"
 cask "wispr-flow"
 
 # Browsers, communication, and networking
 cask "ardia-browser/tap/ardia@nightly", trusted: true
 cask "driceroland/tap/search"
-cask "firefox"
 cask "google-chrome"
 cask "legcord"
 cask "tailscale-app"
