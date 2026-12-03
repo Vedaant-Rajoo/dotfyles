@@ -36,6 +36,9 @@ Command-line tools come from the [Brewfile](../Brewfile) and plugins from
 `fish_plugins`. Each module is guarded so Fish still starts cleanly when an
 optional tool is missing.
 
+In interactive Fish, `codexyolo` starts Codex with sandboxing and approval
+prompts disabled.
+
 ## Runtimes
 
 `conf.d/50-mise.fish` puts mise's shims first on `PATH` in every shell,

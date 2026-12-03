@@ -32,6 +32,7 @@ abbr --add -g gd 'git diff'
 abbr --add -g gs 'git status --short --branch'
 
 alias claudeyolo 'claude --dangerously-skip-permissions'
+alias codexyolo 'codex --dangerously-bypass-approvals-and-sandbox'
 alias icloud 'cd ~/Library/Mobile\\ Documents/com~apple~CloudDocs'
 
 if command -q lazygit
