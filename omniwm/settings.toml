@@ -321,6 +321,12 @@ id = "552FB77D-BF0E-4737-90A6-B5BC6986C579"
 minHeight = 320.0
 minWidth = 660.0
 
+[[appRules]]
+axSubrole = "AXStandardWindow"
+bundleId = "com.superlogical.rex"
+id = "E0207A89-0BF6-4143-A872-D80E5F9630A5"
+layout = "tile"
+
 [[hotkeys]]
 binding = "Unassigned"
 id = "toggleScratchpad.1"
