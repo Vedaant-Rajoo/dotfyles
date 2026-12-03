@@ -29,5 +29,6 @@
   },
   "plugins": [
     "@dietrichgebert/ponytail"
-  ]
+  ],
+  "model": "openai/gpt-4o"
 }
