@@ -81,6 +81,7 @@ cask "shottr"
 cask "cristipufu/tap/strata", trusted: true
 cask "vorssaint"
 cask "wispr-flow"
+cask "figma"
 
 # Browsers, communication, and networking
 cask "ardia-browser/tap/ardia@nightly", trusted: true
