@@ -5,9 +5,10 @@ state. `settings.json` keeps native model selection, permissions, and hook
 behavior. Ponytail is enabled through Claude's native plugin manager; the other
 listed plugins remain disabled. Theme and onboarding preferences are retained.
 
-Inference uses Claude Code's native authentication through Caveman's local
-compression proxy. Sign in with `claude auth login`; `claude auth status` reports
-the active authentication method. No router API key is stored in settings.
+Inference uses an Anthropic API key through Caveman's local compression proxy.
+`settings.json` sets `apiKeyHelper` to read the machine-local macOS Keychain item
+`claude-code-api-key` (`security add-generic-password -U -a "$USER" -s claude-code-api-key -w`);
+`claude auth status` reports `api_key_helper`. No API key is stored in settings.
 
 Caveman owns its generated hooks and endpoint override; RTK owns its Bash hook
 and `RTK.md` import. Run their native installers after bootstrap to regenerate

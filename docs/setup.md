@@ -93,7 +93,10 @@ Codex, Claude Code, OpenCode, and Antigravity keep their native authentication.
 Bootstrap installs Claude Code and Caveman's npm CLI; the Brewfile installs
 Codex, OpenCode, and RTK. 9router and its T3 quota feed are retired.
 
-Sign in with `codex login`, `claude auth login`, and `opencode auth login`.
+Sign in with `codex login` and `opencode auth login`. For Claude Code, store an
+Anthropic API key in the macOS login Keychain under service `claude-code-api-key`
+(`security add-generic-password -U -a "$USER" -s claude-code-api-key -w`);
+`claude/settings.json` reads it via `apiKeyHelper` without storing the secret in Git.
 Antigravity uses its own Google sign-in flow, including when launched through
 T3. T3's Codex and Claude providers load their native harness settings.
 Restart existing harness sessions after changing provider settings or hooks.
@@ -115,8 +118,9 @@ modules stay off. Caveman owns the generated hooks, MCP recovery tools, and
 machine-specific paths. Its binaries, config, journals, request history, and
 recovery data stay under `~/.caveman/`, outside Git.
 
-Codex and Claude use the proxy at `127.0.0.1:8787` with their native subscription
-credentials. OpenCode's OpenAI, Anthropic, and OpenCode Go provider entries point
+Codex uses the proxy at `127.0.0.1:8787` with its native subscription login, and
+Claude uses it with its Keychain-backed Anthropic API key (`apiKeyHelper`).
+OpenCode's OpenAI, Anthropic, and OpenCode Go provider entries point
 there too; its default free provider goes directly to OpenCode. Provider and
 model choice remain with each harness. Antigravity stays on Google's native
 endpoint and uses Caveman through local MCP tools, as described below.
