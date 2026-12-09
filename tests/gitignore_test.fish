@@ -33,6 +33,7 @@ for path in \
         herdr/session-snapshots/session-1-1-0.json \
         karabiner/automatic_backups/karabiner_20261026.json \
         legcord/Cookies \
+        legcord/storage/settings.json \
         omniwm/shell/shell.toml \
         omniwm/shell/default/widgets/workspaces/init.luau \
         .local/docs/research.md
@@ -53,7 +54,6 @@ for path in \
         herdr/config.toml \
         karabiner/karabiner.json \
         lazygit/config.yml \
-        legcord/storage/settings.json \
         mise/mise.toml \
         omniwm/settings.toml \
         agents/skill-lock.json

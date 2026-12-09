@@ -44,7 +44,7 @@ runtimes. Inventory global npm CLIs before changing ownership; bootstrap's
 - Keep credentials, sessions, history, and caches machine-local. Redact secrets
   from output and reports.
 - Whitelist new handwritten files in `claude/`, `fish/conf.d/`, `fish/functions/`,
-  `herdr/`, `karabiner/`, and `legcord/` in `.gitignore`. Keep runtime state ignored;
+  `herdr/` and `karabiner/` in `.gitignore`. Keep runtime state ignored;
   `tests/gitignore_test.fish` checks this boundary.
 
 ## Documentation

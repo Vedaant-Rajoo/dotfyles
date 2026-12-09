@@ -60,11 +60,8 @@ docs/superpowers/
 raycast/
 node_modules/
 
-# --- Legcord: only storage/settings.json is tracked; see bin/legcord_link. ---
-legcord/*
-!legcord/storage
-legcord/storage/*
-!legcord/storage/settings.json
+# Keep retired Legcord profiles out of the repo on Linux.
+/legcord/
 
 # --- Logs / caches (defensive) ---
 *.log

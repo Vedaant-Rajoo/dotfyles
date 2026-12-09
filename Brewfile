@@ -86,9 +86,9 @@ cask "figma"
 
 # Browsers, communication, and networking
 cask "ardia-browser/tap/ardia@nightly", trusted: true
+cask "discord"
 cask "driceroland/tap/search"
 cask "google-chrome"
-cask "legcord"
 cask "tailscale-app"
 
 # Hardware and system utilities

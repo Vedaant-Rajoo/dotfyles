@@ -367,18 +367,11 @@ Use `opencode auth login` to connect a provider and `opencode auth list` to
 check connected accounts. Machine-local `opencode/opencode.json` remains
 ignored for credential-bearing settings.
 
-## Legcord
+## Discord
 
-Legcord keeps its configuration at
-`~/Library/Application Support/legcord/storage/settings.json` and rewrites it in
-place, so bootstrap runs `bin/legcord_link` to symlink that file to the tracked
-`legcord/storage/settings.json`. In-app settings changes land directly in this
-repository's working tree; review `git diff legcord/` before committing, because
-Legcord also bumps internal fields such as `modCache` hashes on its own. Discord
-account login, session cookies, caches, window geometry, and the locale cache
-stay machine-local. On Linux no link is needed — Electron's config directory for
-Legcord is `~/.config/legcord` itself — and the tracked `.gitignore` rules keep
-everything except `storage/settings.json` out of version control there.
+The Brewfile installs the native Discord client. Sign in with the native flow;
+nothing is tracked. Session state lives in
+`~/Library/Application Support/discord` and stays machine-local.
 
 ## Codex and Raycast
 
@@ -494,7 +487,7 @@ when the standard changes.
 | `github-copilot/` | OAuth and Copilot state |
 | `~/.wakatime.cfg` | WakaTime API key |
 | `raycast/` | Downloaded extensions and app data |
-| `legcord/` except `storage/settings.json` | Discord session, caches, and window state (Linux Legcord writes them into this directory) |
+| `~/Library/Application Support/discord` | Discord session, caches, and window state |
 | `herdr/*.sock`, logs, sessions, `.plugins.lock` | Runtime state |
 | `~/.local/share/mise/`, `~/.local/state/mise/`, mise's cache | Installed runtimes, shims, trust records, and downloads; `mise install` recreates them from `mise/mise.toml` |
 | `~/.rustup/`, `~/.cargo/` | Rust toolchains, downloaded crates, and build caches; `bin/bootstrap` installs them with the official rustup installer rather than copying them from a clone |

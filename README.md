@@ -56,7 +56,7 @@ bin/bootstrap --with-herdr-service  # also start Herdr through brew services
    the official rustup installer, plus the npm tools this config needs, including pinned `postplan`.
 5. **Wiring** — native Claude installation, the shared agent skills listed in
    [`agents/skill-lock.json`](agents/skill-lock.json) and Ardia's bundled skills when its CLI is available,
-   Legcord settings, the [`dev.newedia.t3-awake`](docs/t3-awake.md)
+   the [`dev.newedia.t3-awake`](docs/t3-awake.md)
    LaunchAgent, repo hooks, pending [migrations](migrations/README.md), and the optional
    `--with-defaults` / `--with-herdr-service` steps.
 
@@ -80,7 +80,6 @@ The App Store must be signed in before `mas` installs entries; after a reported 
 | `herdr/` | Herdr workspace manager config; replaces tmux |
 | `git/` | Global XDG Git identity, ignore rules, repository hooks (secrets, commit style), and the [commit standard](git/commit-style.md) |
 | `opencode/` | Sanitized OpenCode config; provider credentials remain local |
-| `legcord/` | Legcord settings, connected by `bin/legcord_link` |
 | leaf configs | `bat/`, `btop/`, `gh/`, `ghostty/`, `karabiner/`, `lazygit/`, `omniwm/`, `rex/` |
 
 ## Ownership
@@ -128,7 +127,7 @@ or application databases. Each step below is written out in [docs/setup.md](docs
 - [Postplan](docs/setup.md#postplan) — optional `postplan login`.
 - [AI harness routing](docs/setup.md#ai-harness-routing) — native providers and authentication.
 - Native app auth — [OpenCode](docs/setup.md#opencode),
-  [Legcord](docs/setup.md#legcord), [OrbStack and Docker](docs/setup.md#orbstack-and-docker),
+  [Discord](docs/setup.md#discord), [OrbStack and Docker](docs/setup.md#orbstack-and-docker),
   [Codex and Raycast](docs/setup.md#codex-and-raycast).
 
 Codex, Claude Code, OpenCode, and Antigravity use their native authentication.
