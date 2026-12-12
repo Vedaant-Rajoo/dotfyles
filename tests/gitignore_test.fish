@@ -36,6 +36,8 @@ for path in \
         legcord/storage/settings.json \
         omniwm/shell/shell.toml \
         omniwm/shell/default/widgets/workspaces/init.luau \
+        ardia/plugins/cli/plugin.json \
+        ardia/plugins/cli/bin/ardia-core \
         .asc/config.json \
         .asc/keys/AuthKey_ABC123DEFG.p8 \
         AuthKey_ABC123DEFG.p8 \

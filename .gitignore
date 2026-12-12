@@ -57,6 +57,8 @@ fish/completions/
 docs/superpowers/
 
 # --- Large / downloaded app data ---
+# Ardia installs and updates its own plugin binaries here.
+ardia/plugins/
 raycast/
 node_modules/
 
