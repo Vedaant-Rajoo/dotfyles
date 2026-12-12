@@ -5,15 +5,16 @@ state. `settings.json` keeps native model selection, permissions, and hook
 behavior. Ponytail is enabled through Claude's native plugin manager; the other
 listed plugins remain disabled. Theme and onboarding preferences are retained.
 
-Inference uses an Anthropic API key through Caveman's local compression proxy.
-`settings.json` sets `apiKeyHelper` to read the machine-local macOS Keychain item
-`claude-code-api-key` (`security add-generic-password -U -a "$USER" -s claude-code-api-key -w`);
-`claude auth status` reports `api_key_helper`. No API key is stored in settings.
+Inference uses the default Anthropic subscription login. `settings.json` sets
+no `apiKeyHelper`, `ANTHROPIC_BASE_URL`, or provider env overrides, so Claude
+Code talks to Anthropic directly and stores its OAuth token in the macOS
+Keychain. Sign in once with `claude login`; `claude auth status` then reports a
+native subscription session instead of `api_key_helper`.
 
-Caveman owns its generated hooks and endpoint override; RTK owns its Bash hook
-and `RTK.md` import. Run their native installers after bootstrap to regenerate
-machine-specific paths; see [the setup commands](../docs/setup.md#ai-harness-routing).
-The Rex session-start hook remains independent.
+Caveman owns its generated hooks; RTK owns its Bash hook and `RTK.md` import.
+Run their native installers after bootstrap to regenerate machine-specific
+paths; see [the setup commands](../docs/setup.md#ai-harness-routing). The Rex
+session-start hook remains independent.
 
 Shared skills are restored separately by `bin/agent-skills`; see
 [agent skills](../docs/setup.md#agent-skills). Bootstrap does not install

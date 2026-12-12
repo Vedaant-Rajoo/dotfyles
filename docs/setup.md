@@ -89,17 +89,16 @@ Postplan credentials and local draft mappings stay outside the repository.
 
 ## AI harness routing
 
-Codex, Claude Code, OpenCode, and Antigravity keep their native authentication.
-Bootstrap installs Claude Code and Caveman's npm CLI; the Brewfile installs
-Codex, OpenCode, and RTK. 9router and its T3 quota feed are retired.
+Codex, OpenCode, Claude Code, and Antigravity keep their native authentication.
+`claude/settings.json` sets no provider override, so Claude Code uses the
+default Anthropic subscription login. Bootstrap installs Claude Code and
+Caveman's npm CLI; the Brewfile installs Codex, OpenCode, and RTK. 9router,
+Quotio, and its T3 quota feed are retired.
 
-Sign in with `codex login` and `opencode auth login`. For Claude Code, store an
-Anthropic API key in the macOS login Keychain under service `claude-code-api-key`
-(`security add-generic-password -U -a "$USER" -s claude-code-api-key -w`);
-`claude/settings.json` reads it via `apiKeyHelper` without storing the secret in Git.
+Sign in with `claude login`, `codex login`, and `opencode auth login`.
 Antigravity uses its own Google sign-in flow, including when launched through
-T3. T3's Codex and Claude providers load their native harness settings.
-Restart existing harness sessions after changing provider settings or hooks.
+T3. T3's Codex and Claude providers load their native harness settings. Restart
+existing harness sessions after changing provider settings or hooks.
 
 ### Caveman
 
@@ -118,8 +117,8 @@ modules stay off. Caveman owns the generated hooks, MCP recovery tools, and
 machine-specific paths. Its binaries, config, journals, request history, and
 recovery data stay under `~/.caveman/`, outside Git.
 
-Codex uses the proxy at `127.0.0.1:8787` with its native subscription login, and
-Claude uses it with its Keychain-backed Anthropic API key (`apiKeyHelper`).
+Codex uses the proxy at `127.0.0.1:8787` with its native subscription login.
+Claude Code keeps Anthropic's default endpoint and subscription login.
 OpenCode's OpenAI, Anthropic, and OpenCode Go provider entries point
 there too; its default free provider goes directly to OpenCode. Provider and
 model choice remain with each harness. Antigravity stays on Google's native
