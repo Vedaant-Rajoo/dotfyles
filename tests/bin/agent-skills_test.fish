@@ -131,23 +131,82 @@ assert_equal $root/unrelated (readlink $duplicate) 'a conflicting symlink is pre
 rm $duplicate
 agent_skills_link_ardia
 
-# Antigravity: every top-level file is linked; stale links and their emptied
-# directories go, while real files stay.
+# Antigravity: canonical skills sync as real files (no symlinks into ~/.agents),
+# legacy symlink directories migrate, stale skills/files go, and unmanaged
+# directories or conflicting symlinks stay intact.
 
 add_skill tdd DEEPENING.md
+mkdir -p $HOME/.agents/skills/tdd/agents
+printf 'tdd v1\n' >$HOME/.agents/skills/tdd/SKILL.md
+printf 'deep v1\n' >$HOME/.agents/skills/tdd/DEEPENING.md
+printf 'helper v1\n' >$HOME/.agents/skills/tdd/agents/helper.md
+add_skill ephemeral
+
 mkdir -p $HOME/.gemini/config/skills/gone $HOME/.gemini/config/skills/tdd $HOME/.gemini/config/skills/mine
 ln -s $root/missing $HOME/.gemini/config/skills/gone/SKILL.md
+ln -s $HOME/.agents/skills/tdd/SKILL.md $HOME/.gemini/config/skills/tdd/SKILL.md
+ln -s $HOME/.agents/skills/tdd/DEEPENING.md $HOME/.gemini/config/skills/tdd/DEEPENING.md
 ln -s $root/missing $HOME/.gemini/config/skills/tdd/OLD.md
-touch $HOME/.gemini/config/skills/mine/SKILL.md
+printf 'unmanaged\n' >$HOME/.gemini/config/skills/mine/SKILL.md
+
 agent_skills_link_antigravity
-assert_equal $HOME/.agents/skills/tdd/SKILL.md (readlink $HOME/.gemini/config/skills/tdd/SKILL.md) 'SKILL.md is linked for Antigravity'
-assert_equal $HOME/.agents/skills/tdd/DEEPENING.md (readlink $HOME/.gemini/config/skills/tdd/DEEPENING.md) 'sibling files are linked for Antigravity'
-test -L $HOME/.gemini/config/skills/tdd/OLD.md
-assert_equal 1 $status 'a dangling file link is removed'
+assert_equal 0 $status 'Antigravity skill sync succeeds'
+test -f $HOME/.gemini/config/skills/tdd/SKILL.md; and not test -L $HOME/.gemini/config/skills/tdd/SKILL.md
+assert_equal 0 $status 'SKILL.md is synced as a real file for Antigravity'
+assert_equal 'tdd v1' (cat $HOME/.gemini/config/skills/tdd/SKILL.md) 'SKILL.md content matches canonical skill'
+test -f $HOME/.gemini/config/skills/tdd/DEEPENING.md; and not test -L $HOME/.gemini/config/skills/tdd/DEEPENING.md
+assert_equal 0 $status 'sibling files are synced as real files for Antigravity'
+test -f $HOME/.gemini/config/skills/tdd/agents/helper.md; and not test -L $HOME/.gemini/config/skills/tdd/agents/helper.md
+assert_equal 0 $status 'nested skill subdirectories are synced as real files'
+assert_equal 'helper v1' (cat $HOME/.gemini/config/skills/tdd/agents/helper.md) 'nested file content matches canonical skill'
+test -e $HOME/.gemini/config/skills/tdd/OLD.md; or test -L $HOME/.gemini/config/skills/tdd/OLD.md
+assert_equal 1 $status 'legacy dangling links are dropped during migration'
 test -d $HOME/.gemini/config/skills/gone
-assert_equal 1 $status 'a removed skill leaves no Antigravity directory'
-test -f $HOME/.gemini/config/skills/mine/SKILL.md
-assert_equal 0 $status 'real files in the Antigravity folder are kept'
+assert_equal 1 $status 'a legacy removed skill leaves no Antigravity directory'
+assert_equal 'unmanaged' (cat $HOME/.gemini/config/skills/mine/SKILL.md) 'real files in the Antigravity folder are kept'
+test -e $HOME/.gemini/config/skills/mine/.agent-skills-managed
+assert_equal 1 $status 'unmanaged skills receive no managed marker'
+
+# Re-sync updates edited/added/deleted files and removes deleted managed skills.
+printf 'tdd v2\n' >$HOME/.agents/skills/tdd/SKILL.md
+printf 'extra v2\n' >$HOME/.agents/skills/tdd/EXTRA.md
+rm $HOME/.agents/skills/tdd/DEEPENING.md
+rm -r $HOME/.agents/skills/ephemeral
+agent_skills_link_antigravity
+assert_equal 0 $status 're-syncing updated skills succeeds'
+assert_equal 'tdd v2' (cat $HOME/.gemini/config/skills/tdd/SKILL.md) 'edited skill content updates in Antigravity'
+test -f $HOME/.gemini/config/skills/tdd/EXTRA.md; and not test -L $HOME/.gemini/config/skills/tdd/EXTRA.md
+assert_equal 0 $status 'newly added sibling files sync to Antigravity'
+test -e $HOME/.gemini/config/skills/tdd/DEEPENING.md
+assert_equal 1 $status 'deleted sibling files are removed from Antigravity'
+test -d $HOME/.gemini/config/skills/ephemeral
+assert_equal 1 $status 'a removed managed skill is cleaned up from Antigravity'
+assert_equal 'unmanaged' (cat $HOME/.gemini/config/skills/mine/SKILL.md) 'unmanaged skills survive managed cleanup'
+
+# Unmanaged files and conflicting symlinks are never overwritten.
+add_skill clash
+mkdir -p $HOME/.gemini/config/skills/clash
+printf 'local clash\n' >$HOME/.gemini/config/skills/clash/SKILL.md
+
+add_skill clash-link
+mkdir -p $root/unrelated
+printf 'unrelated\n' >$root/unrelated/SKILL.md
+ln -s $root/unrelated $HOME/.gemini/config/skills/clash-link
+
+add_skill clash-inner
+mkdir -p $HOME/.gemini/config/skills/clash-inner
+ln -s $root/unrelated/SKILL.md $HOME/.gemini/config/skills/clash-inner/SKILL.md
+
+agent_skills_link_antigravity 2>$root/agy.err
+assert_equal 1 $status 'unmanaged collisions and conflicting symlinks fail the Antigravity sync'
+assert_equal 'local clash' (cat $HOME/.gemini/config/skills/clash/SKILL.md) 'an unmanaged real-file collision is preserved'
+assert_equal $root/unrelated (readlink $HOME/.gemini/config/skills/clash-link) 'a conflicting top-level skill symlink is preserved'
+assert_equal $root/unrelated/SKILL.md (readlink $HOME/.gemini/config/skills/clash-inner/SKILL.md) 'a conflicting inner skill symlink is preserved'
+assert_equal 3 (grep -c 'refusing to replace unmanaged Antigravity skill' $root/agy.err) 'each Antigravity collision is reported'
+
+rm -r $HOME/.agents/skills/clash $HOME/.agents/skills/clash-link $HOME/.agents/skills/clash-inner \
+    $HOME/.gemini/config/skills/clash $HOME/.gemini/config/skills/clash-inner $root/unrelated
+rm $HOME/.gemini/config/skills/clash-link $root/agy.err
 
 # restore: only missing skills are installed, one CLI call per source.
 

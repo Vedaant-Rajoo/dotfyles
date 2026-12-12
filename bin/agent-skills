@@ -84,27 +84,113 @@ function agent_skills_ardia
     agent_skills_link_ardia
 end
 
-# Antigravity reads ~/.gemini/config/skills/<name>/SKILL.md and may skip
-# symlinked directories, so each skill gets a real directory of file links.
-# Every top-level entry is linked because skills read their sibling files.
+# Antigravity resolves symlinks before checking read_file permissions and blocks
+# paths under ~/.agents/, so each shared skill is mirrored into
+# ~/.gemini/config/skills/<name>/ as real files (APFS clones on macOS) with a
+# .agent-skills-managed marker to keep unmanaged skills such as ultracave intact.
+function agent_skills_copy_tree --argument-names source dest
+    if test (uname -s) = Darwin
+        cp -RpHc -- "$source" "$dest"
+    else
+        cp -RpH -- "$source" "$dest"
+    end
+end
+
+function agent_skills_remove_tree --argument-names target
+    rm -rf -- "$target" 2>/dev/null; or begin
+        chmod -R u+w -- "$target" 2>/dev/null
+        rm -rf -- "$target"
+    end
+end
+
+function agent_skills_antigravity_is_managed --argument-names dest canonical_skill
+    test -L "$dest"; and return 1
+    test -d "$dest"; or return 1
+    if test -f "$dest/.agent-skills-managed"; and not test -L "$dest/.agent-skills-managed"
+        return 0
+    end
+
+    set -l prefix (path resolve "$canonical_skill")/
+    set -l prefix_len (string length -- "$prefix")
+    for entry in (find -H "$dest" -mindepth 1 -maxdepth 1)
+        test -L "$entry"; or return 1
+        if test -e "$entry"
+            set -l resolved (path resolve "$entry")
+            test (string sub -l $prefix_len -- "$resolved") = "$prefix"; or return 1
+        end
+    end
+    return 0
+end
+
 function agent_skills_link_antigravity
     set -l canonical $HOME/.agents/skills
     set -l agy $HOME/.gemini/config/skills
+    set -l sync_status 0
 
     for skill_md in $canonical/*/SKILL.md
-        set -l name (basename (dirname $skill_md))
-        mkdir -p $agy/$name; or return 1
-        for entry in $canonical/$name/*
-            ln -sfn $entry $agy/$name/(basename $entry); or return 1
+        set -l name (basename (dirname "$skill_md"))
+        set -l source "$canonical/$name"
+        set -l dest "$agy/$name"
+        mkdir -p "$agy"; or return 1
+
+        if test -e "$dest"; or test -L "$dest"
+            if not agent_skills_antigravity_is_managed "$dest" "$source"
+                echo "agent-skills: refusing to replace unmanaged Antigravity skill $dest" >&2
+                set sync_status 1
+                continue
+            end
         end
+
+        set -l stage_root (mktemp -d "$agy/.agent-skills-tmp.XXXXXX"); or begin
+            set sync_status 1
+            continue
+        end
+        set -l staged "$stage_root/$name"
+
+        if not agent_skills_copy_tree "$source" "$staged"
+            agent_skills_remove_tree "$stage_root"
+            set sync_status 1
+            continue
+        end
+        if not printf 'managed by bin/agent-skills\n' >"$staged/.agent-skills-managed"
+            agent_skills_remove_tree "$stage_root"
+            set sync_status 1
+            continue
+        end
+
+        if test -e "$dest"; or test -L "$dest"
+            if not mv -- "$dest" "$stage_root/previous"
+                agent_skills_remove_tree "$stage_root"
+                set sync_status 1
+                continue
+            end
+            if not mv -- "$staged" "$dest"
+                mv -- "$stage_root/previous" "$dest" 2>/dev/null
+                agent_skills_remove_tree "$stage_root"
+                set sync_status 1
+                continue
+            end
+        else if not mv -- "$staged" "$dest"
+            agent_skills_remove_tree "$stage_root"
+            set sync_status 1
+            continue
+        end
+
+        agent_skills_remove_tree "$stage_root"; or set sync_status 1
     end
 
-    # Links left by removed files or skills dangle; only links are deleted, and
-    # then only directories they leave empty.
-    if test -d $agy
-        find $agy -mindepth 2 -maxdepth 2 -type l ! -exec test -e '{}' ';' -delete
-        find $agy -mindepth 1 -maxdepth 1 -type d -empty -delete
+    if test -d "$agy"
+        for dir in (find -H "$agy" -mindepth 1 -maxdepth 1 -type d)
+            set -l name (basename "$dir")
+            if test -f "$dir/.agent-skills-managed"; and not test -L "$dir/.agent-skills-managed"; and not test -f "$canonical/$name/SKILL.md"
+                agent_skills_remove_tree "$dir"; or set sync_status 1
+            end
+        end
+        find -H "$agy" -mindepth 2 -maxdepth 2 -type l ! -exec test -e '{}' ';' -delete
+        find -H "$agy" -mindepth 1 -maxdepth 1 -type d -empty -delete
     end
+
+    return $sync_status
 end
 
 function agent_skills_link
