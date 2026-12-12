@@ -62,6 +62,7 @@ brew "tree-sitter-cli"
 
 # Product CLIs
 brew "anomalyco/tap/opencode-v2", trusted: true
+brew "asc"
 brew "openspec"
 
 # Developer apps and terminal tools

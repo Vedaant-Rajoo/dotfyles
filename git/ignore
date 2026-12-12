@@ -26,3 +26,8 @@
 **/.claude/plugins/marketplaces/
 **/.claude/plugins/plugin-catalog-cache.json
 **/.claude/settings.json.backup.*
+
+# --- App Store Connect CLI (asc): never let local auth config or .p8 keys land in any repo ---
+**/.asc/config.json
+**/.asc/keys/
+*.p8

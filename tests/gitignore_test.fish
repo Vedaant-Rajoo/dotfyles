@@ -36,6 +36,10 @@ for path in \
         legcord/storage/settings.json \
         omniwm/shell/shell.toml \
         omniwm/shell/default/widgets/workspaces/init.luau \
+        .asc/config.json \
+        .asc/keys/AuthKey_ABC123DEFG.p8 \
+        AuthKey_ABC123DEFG.p8 \
+        nested/AuthKey_ABC123DEFG.p8 \
         .local/docs/research.md
     assert_equal ignored (ignored $path) "$path stays out of commits"
 end
@@ -56,6 +60,7 @@ for path in \
         lazygit/config.yml \
         mise/mise.toml \
         omniwm/settings.toml \
+        .asc/workflow.json \
         agents/skill-lock.json
     assert_equal tracked (ignored $path) "$path can be committed"
 end
