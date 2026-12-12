@@ -100,6 +100,7 @@ The App Store must be signed in before `mas` installs entries; after a reported 
 | Project dependencies, including prettier | npm, pnpm, Bun, pip, Cargo, CocoaPods, LuaRocks | each project's manifest and lockfile | the project |
 | Fish plugins | Fisher | `fish/fish_plugins` | `bin/u` |
 | Upstream agent skills | skills CLI, through `bin/agent-skills` | `agents/skill-lock.json` | `bin/u` |
+| App Designer skill | Manual install from the downloaded bundle | machine-local `~/.agents/skills/app-designer`; [setup](docs/setup.md#app-designer) | Replace from a new bundle and rerun the renderer check |
 | Ardia browser and computer-use skills | Ardia CLI, through `bin/agent-skills` | Ardia cask in `Brewfile`; bundle in `bin/agent-skills` | Ardia updates and `bin/u` |
 | AI provider selection and authentication | each harness | native harness settings; credentials remain machine-local | each harness's settings and login flow |
 | Codex quota display through Caveman | this repo; launchd runs the reader | `bin/t3-codex-quota`, `launchd/dev.newedia.t3-codex-quota.plist`; machine-local T3 HTTP source | [quota setup](docs/setup.md#codex-usage-limits-in-t3) |

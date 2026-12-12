@@ -357,6 +357,25 @@ Commit the resulting lock change. Use `bin/agent-skills update` or `bin/u` for
 updates; `npx skills update -g` links skills into every agent it detects instead
 of preserving this setup's selected agents.
 
+### App Designer
+
+App Designer ships as a download, not through the shared skills lock. Keep the
+original download outside the cache if you want to restore it later. Copy only
+its `app-designer/` directory (not the outer `CLAUDE.md` installer) to
+`~/.agents/skills/app-designer`. With Node and Google Chrome installed, run
+`npm install --ignore-scripts --no-fund --no-audit` inside that directory.
+Run the bundled renderer check there:
+
+```bash
+node scripts/shoot.mjs assets/check.html --out "$(mktemp -d)" --scale 1
+```
+
+Expect one screen and `No FAILs`. Link `~/.claude/skills/app-designer` to that
+shared copy; Codex and OpenCode can read the shared copy directly. Run
+`bin/agent-skills link` to expose the files to Antigravity. To update, test a new
+bundle before replacing the shared directory, then rerun `bin/agent-skills link`.
+Neither bootstrap nor `bin/u` downloads or updates this skill.
+
 ## OpenCode
 
 OpenCode V2 (`anomalyco/tap/opencode-v2`) uses native V2 config.
