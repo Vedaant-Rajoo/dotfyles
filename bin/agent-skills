@@ -297,9 +297,154 @@ function agent_skills_link
     agent_skills_link_antigravity
 end
 
-function agent_skills_install --argument-names source_url
+function agent_skills_copy_tree --argument-names source dest
+    if test (uname -s) = Darwin
+        cp -RpHc -- "$source" "$dest"
+    else
+        cp -RpH -- "$source" "$dest"
+    end
+end
+
+function agent_skills_remove_tree --argument-names target
+    rm -rf -- "$target" 2>/dev/null; or begin
+        chmod -R u+w -- "$target" 2>/dev/null
+        rm -rf -- "$target"
+    end
+end
+
+# Lock entries may set "skillName" when a collision requires a different local
+# name; the CLI still installs and updates the upstream skill under that name.
+function agent_skills_upstream_name --argument-names name
+    jq -r --arg name $name '.skills[$name].skillName // $name' $agent_skills_lock
+end
+
+# Install an aliased skill through a temporary project so its upstream name
+# cannot overwrite another skill in the shared canonical directory.
+function agent_skills_install_renamed --argument-names source_url name upstream
+    set -l stage (mktemp -d); or return 1
+    set -l previous_pwd $PWD
+    cd $stage; or begin
+        agent_skills_remove_tree $stage
+        return 1
+    end
     env DO_NOT_TRACK=1 DISABLE_TELEMETRY=1 npx -y $agent_skills_cli add $source_url \
-        -g -a claude-code codex -s $argv[2..-1] -y
+        -a codex -s $upstream --copy -y
+    set -l install_status $status
+    cd $previous_pwd; or begin
+        agent_skills_remove_tree $stage
+        return 1
+    end
+    if test $install_status -ne 0
+        agent_skills_remove_tree $stage
+        return 1
+    end
+
+    set -l source_skill $stage/.agents/skills/$upstream
+    if not test -f $source_skill/SKILL.md
+        echo "agent-skills: $upstream did not install as expected" >&2
+        agent_skills_remove_tree $stage
+        return 1
+    end
+
+    set -l canonical $HOME/.agents/skills
+    mkdir -p $canonical; or begin
+        agent_skills_remove_tree $stage
+        return 1
+    end
+    set -l stage_root (mktemp -d "$canonical/.agent-skills-tmp.XXXXXX"); or begin
+        agent_skills_remove_tree $stage
+        return 1
+    end
+    set -l staged $stage_root/$name
+    if not agent_skills_copy_tree $source_skill $staged
+        agent_skills_remove_tree $stage_root
+        agent_skills_remove_tree $stage
+        return 1
+    end
+    if not awk -v name="$name" '
+        BEGIN { replaced = 0 }
+        /^name:/ && !replaced { print "name: " name; replaced = 1; next }
+        { print }
+        END { if (!replaced) exit 1 }
+    ' "$staged/SKILL.md" >"$stage_root/SKILL.md"
+        agent_skills_remove_tree $stage_root
+        agent_skills_remove_tree $stage
+        return 1
+    end
+    mv -- "$stage_root/SKILL.md" "$staged/SKILL.md"; or begin
+        agent_skills_remove_tree $stage_root
+        agent_skills_remove_tree $stage
+        return 1
+    end
+
+    set -l destination $canonical/$name
+    set -l claude_link $HOME/.claude/skills/$name
+    if test -L $claude_link
+        if test (path resolve $claude_link) != (path resolve $destination)
+            echo "agent-skills: refusing to replace conflicting link $claude_link" >&2
+            agent_skills_remove_tree $stage_root
+            agent_skills_remove_tree $stage
+            return 1
+        end
+    else if test -e $claude_link
+        echo "agent-skills: refusing to replace unmanaged skill $claude_link" >&2
+        agent_skills_remove_tree $stage_root
+        agent_skills_remove_tree $stage
+        return 1
+    end
+    mkdir -p (dirname $claude_link); or begin
+        agent_skills_remove_tree $stage_root
+        agent_skills_remove_tree $stage
+        return 1
+    end
+
+    if test -e $destination; or test -L $destination
+        if not mv -- $destination $stage_root/previous
+            agent_skills_remove_tree $stage_root
+            agent_skills_remove_tree $stage
+            return 1
+        end
+        if not mv -- $staged $destination
+            mv -- $stage_root/previous $destination 2>/dev/null
+            agent_skills_remove_tree $stage_root
+            agent_skills_remove_tree $stage
+            return 1
+        end
+    else if not mv -- $staged $destination
+        agent_skills_remove_tree $stage_root
+        agent_skills_remove_tree $stage
+        return 1
+    end
+
+    if not test -L $claude_link
+        if not ln -s $destination $claude_link
+            agent_skills_remove_tree $stage_root
+            agent_skills_remove_tree $stage
+            return 1
+        end
+    end
+
+    agent_skills_remove_tree $stage_root
+    agent_skills_remove_tree $stage
+    return 0
+end
+
+function agent_skills_install --argument-names source_url
+    set -l direct
+    for name in $argv[2..-1]
+        set -l upstream (agent_skills_upstream_name $name)
+        if test $upstream = $name
+            set -a direct $name
+        else if not agent_skills_install_renamed $source_url $name $upstream
+            return 1
+        end
+    end
+    if test (count $direct) -gt 0
+        env DO_NOT_TRACK=1 DISABLE_TELEMETRY=1 npx -y $agent_skills_cli add $source_url \
+            -g -a claude-code codex -s $direct -y
+        or return 1
+    end
+    return 0
 end
 
 # One line per source: the source URL, then the names of every listed skill.
@@ -343,6 +488,16 @@ function agent_skills_changed --argument-names source tree_file
     ' $agent_skills_lock
 end
 
+function agent_skills_skill_sha --argument-names skill_path tree_file
+    jq -r --arg path $skill_path '
+        . as $t
+        | ($path | sub("(^|/)SKILL[.]md$"; "")) as $dir
+        | if $dir == "" then $t.sha
+          else ([$t.tree[] | select(.type == "tree" and .path == $dir) | .sha][0] // "missing")
+          end
+    ' $tree_file
+end
+
 function agent_skills_update
     agent_skills_link_lock; or return 1
     set -l update_status 0
@@ -383,7 +538,33 @@ function agent_skills_update
 
         set -l source_url (jq -r --arg source $source 'first(.skills[] | select(.source == $source) | .sourceUrl)' $agent_skills_lock)
         echo "agent-skills: updating $source: $changed"
-        agent_skills_install $source_url $changed; or set update_status 1
+        if not agent_skills_install $source_url $changed
+            set update_status 1
+            continue
+        end
+        # The temporary project install does not touch the tracked lock.
+        for name in $changed
+            if test (agent_skills_upstream_name $name) = $name
+                continue
+            end
+            set -l skill_path (jq -r --arg name $name '.skills[$name].skillPath' $agent_skills_lock)
+            set -l sha (agent_skills_skill_sha $skill_path $tree_file)
+            if test $sha = missing
+                continue
+            end
+            set -l updated (date -u +%Y-%m-%dT%H:%M:%S.000Z)
+            if not jq --arg name $name --arg sha $sha --arg updated $updated \
+                '.skills[$name].skillFolderHash = $sha | .skills[$name].updatedAt = $updated' \
+                $agent_skills_lock >$tree_file.lock
+                rm -f $tree_file.lock
+                set update_status 1
+                continue
+            end
+            if not mv -- $tree_file.lock $agent_skills_lock
+                rm -f $tree_file.lock
+                set update_status 1
+            end
+        end
     end
 
     rm -rf -- $tree_dir

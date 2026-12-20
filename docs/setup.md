@@ -309,7 +309,10 @@ bin/agent-skills link
 
 Commit the resulting lock change. Use `bin/agent-skills update` or `bin/u` for
 updates; `npx skills update -g` links skills into every agent it detects instead
-of preserving this setup's selected agents.
+of preserving this setup's selected agents. If an upstream skill collides with
+an installed name, add `"skillName"` to its lock entry naming the upstream skill;
+`bin/agent-skills` installs it under the lock key and rewrites its `SKILL.md`
+name. `vercel-code-review` uses this for `vercel-labs/open-agents`'s `code-review`.
 
 ### App Designer
 

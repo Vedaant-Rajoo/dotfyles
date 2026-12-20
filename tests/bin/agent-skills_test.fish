@@ -12,7 +12,7 @@ mkdir -p $HOME $MOCK_DIR $root/bin
 
 # Installers are replaced by executables first in PATH; gh serves one tree
 # fixture per repository and fails for any repository without one.
-printf '#!/bin/sh\necho "npx $*" >>"$MOCK_LOG"\n' >$root/bin/npx
+printf '#!/bin/sh\necho "npx $*" >>"$MOCK_LOG"\ncase " $* " in *" -s code-review "*) mkdir -p .agents/skills/code-review; printf -- "---\\nname: code-review\\ndescription: upstream\\n---\\nbody\\n" >.agents/skills/code-review/SKILL.md;; esac\n' >$root/bin/npx
 printf '#!/bin/sh\necho "gh $*" >>"$MOCK_LOG"\nf="$MOCK_DIR/tree-$(echo "$2" | cut -d/ -f2-3 | tr / _).json"\ntest -e "$f" || exit 1\ncat "$f"\n' >$root/bin/gh
 printf '#!/bin/sh\necho "ardia $*" >>"$MOCK_LOG"\ntest ! -e "$MOCK_DIR/ardia-fail" || exit 1\nfor name in ardia cua-driver; do\n  mkdir -p "$HOME/.agents/skills/$name"\n  cp -R "$MOCK_DIR/ardia-pack/$name/." "$HOME/.agents/skills/$name/" || exit 1\ndone\n' >$root/bin/ardia
 chmod +x $root/bin/npx $root/bin/gh $root/bin/ardia
@@ -263,5 +263,57 @@ agent_skills_update 2>/dev/null
 assert_equal 1 $status 'an unreadable tree fails the update'
 assert_equal 1 (calls '^npx -y skills@1.7.4 add https://github.com/acme/skills.git -g -a claude-code codex -s tdd grill -y$') \
     'a skill folder missing upstream is handed to the CLI'
+
+# renamed skills: a lock entry's skillName installs under the local name and
+# updates refresh its lock hash without touching the upstream-named skill.
+
+add_skill code-review
+printf 'keep code-review\n' >$HOME/.agents/skills/code-review/SKILL.md
+printf '%s\n' '{"version":3,"skills":{
+    "vercel-review":{"source":"acme/skills","sourceType":"github","sourceUrl":"https://github.com/acme/skills.git","skillPath":"skills/code-review/SKILL.md","skillFolderHash":"cr1","skillName":"code-review","installedAt":"old","updatedAt":"old"}
+}}' >$agent_skills_lock
+rm -rf $HOME/.agents/skills/vercel-review $HOME/.claude/skills/vercel-review $HOME/.gemini/config/skills/vercel-review
+printf '' >$MOCK_LOG
+agent_skills_restore
+assert_equal 0 $status 'restore installs a renamed skill'
+assert_equal 1 (calls '^npx -y skills@1.7.4 add https://github.com/acme/skills.git -a codex -s code-review --copy -y$') \
+    'the renamed skill installs its upstream name in a temporary project'
+assert_equal 'keep code-review' (cat $HOME/.agents/skills/code-review/SKILL.md) \
+    'the upstream-named skill stays intact'
+assert_equal 'vercel-review' (sed -n 's/^name: //p' $HOME/.agents/skills/vercel-review/SKILL.md | head -1) \
+    'the installed skill frontmatter carries the local name'
+assert_equal 'upstream' (sed -n 's/^description: //p' $HOME/.agents/skills/vercel-review/SKILL.md) \
+    'the rest of the upstream skill is preserved'
+assert_equal $HOME/.agents/skills/vercel-review (readlink $HOME/.claude/skills/vercel-review) \
+    'the renamed skill links Claude Code to its canonical copy'
+test -f $HOME/.gemini/config/skills/vercel-review/SKILL.md
+assert_equal 0 $status 'the renamed skill syncs to Antigravity'
+assert_equal 'vercel-review' (sed -n 's/^name: //p' $HOME/.gemini/config/skills/vercel-review/SKILL.md | head -1) \
+    'the Antigravity copy keeps the local name'
+
+printf '%s\n' '{"sha":"rootX","tree":[{"path":"skills/code-review","type":"tree","sha":"cr2"}]}' >$MOCK_DIR/tree-acme_skills.json
+printf '' >$MOCK_LOG
+agent_skills_update 2>/dev/null
+assert_equal 0 $status 'update installs a changed renamed skill'
+assert_equal 'cr2' (jq -r '.skills["vercel-review"].skillFolderHash' $agent_skills_lock) \
+    'update records the new tree hash for the renamed skill'
+assert_equal 'old' (jq -r '.skills["vercel-review"].installedAt' $agent_skills_lock) \
+    'update preserves the renamed skill install time'
+test (jq -r '.skills["vercel-review"].updatedAt' $agent_skills_lock) != old
+assert_equal 0 $status 'update refreshes the renamed skill timestamp'
+assert_equal 'keep code-review' (cat $HOME/.agents/skills/code-review/SKILL.md) \
+    'updating the renamed skill keeps the upstream-named skill intact'
+
+rm $HOME/.agents/skills/vercel-review/SKILL.md
+rm $HOME/.claude/skills/vercel-review
+mkdir -p $HOME/.claude/skills/vercel-review
+printf 'custom\n' >$HOME/.claude/skills/vercel-review/SKILL.md
+printf '' >$MOCK_LOG
+agent_skills_restore >/dev/null 2>&1
+assert_equal 1 $status 'a conflicting Claude skill blocks the renamed install'
+assert_equal 'custom' (cat $HOME/.claude/skills/vercel-review/SKILL.md) \
+    'a conflicting Claude skill is preserved'
+rm -r $HOME/.claude/skills/vercel-review
+agent_skills_link_antigravity
 
 harness_exit

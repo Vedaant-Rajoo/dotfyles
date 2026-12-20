@@ -567,6 +567,25 @@
       "skillFolderHash": "9138fa33943b1d7b8ffb6db63f4c1a56c1d71d22",
       "installedAt": "2026-12-02T13:15:59.984Z",
       "updatedAt": "2026-12-02T13:15:59.984Z"
+    },
+    "caveman-review": {
+      "source": "juliusbrussee/caveman",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/juliusbrussee/caveman.git",
+      "skillPath": "skills/caveman-review/SKILL.md",
+      "skillFolderHash": "515d07fbd383fb9a15ad94647d133f681dc56197",
+      "installedAt": "2026-12-20T10:15:45.446Z",
+      "updatedAt": "2026-12-20T10:15:45.446Z"
+    },
+    "vercel-code-review": {
+      "source": "vercel-labs/open-agents",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/vercel-labs/open-agents.git",
+      "skillPath": ".agents/skills/code-review/SKILL.md",
+      "skillName": "code-review",
+      "skillFolderHash": "34a23a736c75f19baeb7d8adde4c5dc4c009a928",
+      "installedAt": "2026-12-20T10:16:47.000Z",
+      "updatedAt": "2026-12-20T10:16:47.000Z"
     }
   },
   "dismissed": {}
