@@ -10,6 +10,10 @@ or set -gx XDG_STATE_HOME $HOME/.local/state
 # mise selects.
 set -gx npm_config_prefix $HOME/.node_modules
 
+# bin/u runs `brew update` explicitly, so skip implicit auto-updates during
+# ad-hoc brew checks and installs.
+set -gx HOMEBREW_NO_AUTO_UPDATE 1
+
 if command -q nvim
     set -gx EDITOR nvim
 else if command -q vim
