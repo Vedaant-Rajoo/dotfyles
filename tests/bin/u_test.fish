@@ -686,6 +686,34 @@ assert_equal 1 (u_test_calls '^npm install -g localtunnel@latest$') \
     'main upgrades outdated npm globals except the pinned postplan'
 
 u_test_reset
+set -l caveman_home (harness_tmpdir)
+mkdir -p "$caveman_home/.caveman"
+printf '#!/bin/sh\necho "caveman $*" >>"$U_MOCK_LOG"\n' >"$u_mock_bin/caveman"
+chmod +x "$u_mock_bin/caveman"
+printf '%s\n' '{"@caveman-ai/cli":{}}' >"$U_MOCK_DIR/npm-outdated.json"
+env HOME="$caveman_home" U_TEST_MODE=1 U_MOCK_DIR="$U_MOCK_DIR" U_MOCK_LOG="$U_MOCK_LOG" \
+    U_AGENT_SKILLS="$u_mock_bin/agent-skills" U_MIGRATE="$u_mock_bin/migrate" \
+    fish --no-config -c 'source "$argv[1]"; u_main $argv[2..-1]' "$repo_root/bin/u" npm >/dev/null 2>&1
+set -l caveman_sync_status $status
+rm -f "$U_MOCK_DIR/npm-outdated.json" "$u_mock_bin/caveman"
+assert_equal 0 $caveman_sync_status 'main succeeds when syncing Caveman runtime after CLI upgrade'
+assert_equal 1 (u_test_calls '^npm install -g @caveman-ai/cli@latest$') \
+    'main upgrades outdated @caveman-ai/cli'
+assert_equal 1 (u_test_calls '^caveman setup --install$') \
+    'main refreshes Caveman companion binaries when @caveman-ai/cli upgrades'
+
+u_test_reset
+printf '#!/bin/sh\necho "caveman $*" >>"$U_MOCK_LOG"\n' >"$u_mock_bin/caveman"
+chmod +x "$u_mock_bin/caveman"
+printf '%s\n' '{"localtunnel":{}}' >"$U_MOCK_DIR/npm-outdated.json"
+env HOME="$caveman_home" U_TEST_MODE=1 U_MOCK_DIR="$U_MOCK_DIR" U_MOCK_LOG="$U_MOCK_LOG" \
+    U_AGENT_SKILLS="$u_mock_bin/agent-skills" U_MIGRATE="$u_mock_bin/migrate" \
+    fish --no-config -c 'source "$argv[1]"; u_main $argv[2..-1]' "$repo_root/bin/u" npm >/dev/null 2>&1
+rm -f "$U_MOCK_DIR/npm-outdated.json" "$u_mock_bin/caveman"
+assert_equal 0 (u_test_calls '^caveman ') \
+    'main skips Caveman runtime refresh when other npm globals upgrade'
+
+u_test_reset
 printf '%s\n' '{"formulae":[],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
 touch "$U_MOCK_DIR/exit-fisher"
 u_test_run_main fisher-failure
