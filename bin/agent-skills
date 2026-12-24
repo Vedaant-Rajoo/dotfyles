@@ -88,109 +88,207 @@ end
 # paths under ~/.agents/, so each shared skill is mirrored into
 # ~/.gemini/config/skills/<name>/ as real files (APFS clones on macOS) with a
 # .agent-skills-managed marker to keep unmanaged skills such as ultracave intact.
-function agent_skills_copy_tree --argument-names source dest
-    if test (uname -s) = Darwin
-        cp -RpHc -- "$source" "$dest"
-    else
-        cp -RpH -- "$source" "$dest"
-    end
-end
-
-function agent_skills_remove_tree --argument-names target
-    rm -rf -- "$target" 2>/dev/null; or begin
-        chmod -R u+w -- "$target" 2>/dev/null
-        rm -rf -- "$target"
-    end
-end
-
-function agent_skills_antigravity_is_managed --argument-names dest canonical_skill
-    test -L "$dest"; and return 1
-    test -d "$dest"; or return 1
-    if test -f "$dest/.agent-skills-managed"; and not test -L "$dest/.agent-skills-managed"
-        return 0
-    end
-
-    set -l prefix (path resolve "$canonical_skill")/
-    set -l prefix_len (string length -- "$prefix")
-    for entry in (find -H "$dest" -mindepth 1 -maxdepth 1)
-        test -L "$entry"; or return 1
-        if test -e "$entry"
-            set -l resolved (path resolve "$entry")
-            test (string sub -l $prefix_len -- "$resolved") = "$prefix"; or return 1
-        end
-    end
-    return 0
-end
-
+# Unchanged managed skills are skipped in one Python pass instead of recopying
+# every skill on every link/restore/update.
 function agent_skills_link_antigravity
-    set -l canonical $HOME/.agents/skills
-    set -l agy $HOME/.gemini/config/skills
-    set -l sync_status 0
+    set -l py /usr/bin/python3
+    test -x "$py"; or set py (command -s python3)
+    "$py" -c '
+import ctypes, os, shutil, stat, sys, tempfile, time
+from pathlib import Path
 
-    for skill_md in $canonical/*/SKILL.md
-        set -l name (basename (dirname "$skill_md"))
-        set -l source "$canonical/$name"
-        set -l dest "$agy/$name"
-        mkdir -p "$agy"; or return 1
+home = Path(os.environ["HOME"])
+canonical = home / ".agents" / "skills"
+agy = home / ".gemini" / "config" / "skills"
+MARKER = ".agent-skills-managed"
+NOW_NS = time.time_ns()
+RECENT_WINDOW_NS = 2_000_000_000
 
-        if test -e "$dest"; or test -L "$dest"
-            if not agent_skills_antigravity_is_managed "$dest" "$source"
-                echo "agent-skills: refusing to replace unmanaged Antigravity skill $dest" >&2
-                set sync_status 1
+clonefile = None
+if sys.platform == "darwin":
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        clonefile = libc.clonefile
+        clonefile.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]
+        clonefile.restype = ctypes.c_int
+    except OSError:
+        clonefile = None
+
+def remove_tree(target):
+    def on_err(func, path, _exc):
+        try:
+            os.chmod(os.path.dirname(path), 0o700)
+        except OSError:
+            pass
+        try:
+            os.chmod(path, 0o700 if os.path.isdir(path) else 0o600)
+        except OSError:
+            pass
+        func(path)
+    if os.path.lexists(target):
+        if os.path.islink(target) or not os.path.isdir(target):
+            os.unlink(target)
+        else:
+            shutil.rmtree(target, onerror=on_err)
+
+def has_marker(dest):
+    m = os.path.join(dest, MARKER)
+    return os.path.isfile(m) and not os.path.islink(m)
+
+def is_managed(dest, canonical_skill):
+    if os.path.islink(dest) or not os.path.isdir(dest):
+        return False
+    if has_marker(dest):
+        return True
+    prefix = os.path.realpath(canonical_skill) + os.sep
+    try:
+        entries = list(os.scandir(dest))
+    except OSError:
+        return False
+    for entry in entries:
+        if not entry.is_symlink():
+            return False
+        if os.path.exists(entry.path):
+            if not os.path.realpath(entry.path).startswith(prefix):
+                return False
+    return True
+
+def files_equal(src, dst, s_st, d_st):
+    if s_st.st_size != d_st.st_size:
+        return False
+    # Trust matching size + nanosecond mtime for settled files; always verify
+    # bytes for files modified in the last 2s so rapid same-length edits sync.
+    if s_st.st_mtime_ns == d_st.st_mtime_ns and (NOW_NS - s_st.st_mtime_ns) > RECENT_WINDOW_NS:
+        return True
+    with open(src, "rb") as fs, open(dst, "rb") as fd:
+        while True:
+            b1 = fs.read(65536)
+            b2 = fd.read(65536)
+            if b1 != b2:
+                return False
+            if not b1:
+                return True
+
+def trees_equal(source, dest):
+    src_root = os.path.realpath(source)
+    stack = [(src_root, dest, True)]
+    while stack:
+        sdir, ddir, is_top = stack.pop()
+        try:
+            s_entries = {e.name: e for e in os.scandir(sdir)}
+            d_entries = {
+                e.name: e for e in os.scandir(ddir)
+                if not (is_top and e.name == MARKER)
+            }
+        except OSError:
+            return False
+        if s_entries.keys() != d_entries.keys():
+            return False
+        for name, se in s_entries.items():
+            de = d_entries[name]
+            try:
+                s_st = se.stat(follow_symlinks=False)
+                d_st = de.stat(follow_symlinks=False)
+            except OSError:
+                return False
+            s_mode, d_mode = stat.S_IFMT(s_st.st_mode), stat.S_IFMT(d_st.st_mode)
+            if s_mode != d_mode:
+                return False
+            if stat.S_ISLNK(s_mode):
+                if os.readlink(se.path) != os.readlink(de.path):
+                    return False
+            elif stat.S_ISDIR(s_mode):
+                stack.append((se.path, de.path, False))
+            elif stat.S_ISREG(s_mode):
+                if not files_equal(se.path, de.path, s_st, d_st):
+                    return False
+            else:
+                return False
+    return True
+
+def copy_tree(source, staged):
+    src_root = os.path.realpath(source)
+    if clonefile is not None:
+        if clonefile(os.fsencode(src_root), os.fsencode(staged), 0) == 0:
+            return
+    shutil.copytree(src_root, staged, symlinks=True)
+
+sync_status = 0
+if canonical.is_dir():
+    skill_dirs = sorted(
+        p.parent for p in canonical.glob("*/SKILL.md") if p.is_file()
+    )
+    for src_path in skill_dirs:
+        name = src_path.name
+        source = str(src_path)
+        dest = str(agy / name)
+        try:
+            agy.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            sys.exit(1)
+
+        if os.path.lexists(dest):
+            if not is_managed(dest, source):
+                sys.stderr.write(f"agent-skills: refusing to replace unmanaged Antigravity skill {dest}\n")
+                sync_status = 1
                 continue
-            end
-        end
-
-        set -l stage_root (mktemp -d "$agy/.agent-skills-tmp.XXXXXX"); or begin
-            set sync_status 1
-            continue
-        end
-        set -l staged "$stage_root/$name"
-
-        if not agent_skills_copy_tree "$source" "$staged"
-            agent_skills_remove_tree "$stage_root"
-            set sync_status 1
-            continue
-        end
-        if not printf 'managed by bin/agent-skills\n' >"$staged/.agent-skills-managed"
-            agent_skills_remove_tree "$stage_root"
-            set sync_status 1
-            continue
-        end
-
-        if test -e "$dest"; or test -L "$dest"
-            if not mv -- "$dest" "$stage_root/previous"
-                agent_skills_remove_tree "$stage_root"
-                set sync_status 1
+            if has_marker(dest) and trees_equal(source, dest):
                 continue
-            end
-            if not mv -- "$staged" "$dest"
-                mv -- "$stage_root/previous" "$dest" 2>/dev/null
-                agent_skills_remove_tree "$stage_root"
-                set sync_status 1
-                continue
-            end
-        else if not mv -- "$staged" "$dest"
-            agent_skills_remove_tree "$stage_root"
-            set sync_status 1
+
+        stage_root = None
+        try:
+            stage_root = tempfile.mkdtemp(prefix=".agent-skills-tmp.", dir=str(agy))
+            staged = os.path.join(stage_root, name)
+            copy_tree(source, staged)
+            with open(os.path.join(staged, MARKER), "w", encoding="utf-8") as fh:
+                fh.write("managed by bin/agent-skills\n")
+
+            if os.path.lexists(dest):
+                prev = os.path.join(stage_root, "previous")
+                os.rename(dest, prev)
+                try:
+                    os.rename(staged, dest)
+                except OSError:
+                    try:
+                        os.rename(prev, dest)
+                    except OSError:
+                        pass
+                    raise
+            else:
+                os.rename(staged, dest)
+            remove_tree(stage_root)
+        except OSError:
+            if stage_root:
+                try:
+                    remove_tree(stage_root)
+                except OSError:
+                    pass
+            sync_status = 1
+
+if agy.is_dir():
+    for entry in sorted(os.scandir(agy), key=lambda e: e.name):
+        if entry.is_symlink() or not entry.is_dir():
             continue
-        end
+        if has_marker(entry.path) and not (canonical / entry.name / "SKILL.md").is_file():
+            try:
+                remove_tree(entry.path)
+            except OSError:
+                sync_status = 1
+            continue
+        try:
+            for child in os.scandir(entry.path):
+                if child.is_symlink() and not os.path.exists(child.path):
+                    try:
+                        os.unlink(child.path)
+                    except OSError:
+                        pass
+            if not any(os.scandir(entry.path)):
+                os.rmdir(entry.path)
+        except OSError:
+            pass
 
-        agent_skills_remove_tree "$stage_root"; or set sync_status 1
-    end
-
-    if test -d "$agy"
-        for dir in (find -H "$agy" -mindepth 1 -maxdepth 1 -type d)
-            set -l name (basename "$dir")
-            if test -f "$dir/.agent-skills-managed"; and not test -L "$dir/.agent-skills-managed"; and not test -f "$canonical/$name/SKILL.md"
-                agent_skills_remove_tree "$dir"; or set sync_status 1
-            end
-        end
-        find -H "$agy" -mindepth 2 -maxdepth 2 -type l ! -exec test -e '{}' ';' -delete
-        find -H "$agy" -mindepth 1 -maxdepth 1 -type d -empty -delete
-    end
-
-    return $sync_status
+sys.exit(sync_status)
+'
 end
 
 function agent_skills_link
@@ -248,7 +346,7 @@ end
 function agent_skills_update
     agent_skills_link_lock; or return 1
     set -l update_status 0
-    set -l tree_file (mktemp)
+    set -l tree_dir (mktemp -d)
 
     # shortcut: only GitHub sources on their default branch are checked; every
     # listed skill is one today. Other sources need the CLI's clone-and-hash path.
@@ -256,8 +354,23 @@ function agent_skills_update
         echo "agent-skills: $skipped is not a default-branch GitHub source; update it by hand" >&2
     end
 
-    for source in (jq -r '[.skills[] | select(.sourceType == "github" and .ref == null) | .source] | unique[]' $agent_skills_lock)
-        if not gh api "repos/$source/git/trees/HEAD?recursive=1" >$tree_file
+    set -l sources (jq -r '[.skills[] | select(.sourceType == "github" and .ref == null) | .source] | unique[]' $agent_skills_lock)
+    set -l pids
+    set -l idx 0
+    for source in $sources
+        set idx (math $idx + 1)
+        /bin/sh -c 'gh api "repos/$1/git/trees/HEAD?recursive=1" >"$2"; printf "%s\n" "$?" >"$3"' _ \
+            "$source" "$tree_dir/$idx.json" "$tree_dir/$idx.status" &
+        set -a pids $last_pid
+    end
+    test (count $pids) -gt 0; and wait $pids
+
+    set idx 0
+    for source in $sources
+        set idx (math $idx + 1)
+        set -l tree_file "$tree_dir/$idx.json"
+        set -l fetch_status (cat "$tree_dir/$idx.status" 2>/dev/null)
+        if test "$fetch_status" != 0
             echo "agent-skills: unable to read the $source tree" >&2
             set update_status 1
             continue
@@ -273,7 +386,7 @@ function agent_skills_update
         agent_skills_install $source_url $changed; or set update_status 1
     end
 
-    rm -f $tree_file
+    rm -rf -- $tree_dir
     agent_skills_ardia; or set update_status 1
     agent_skills_link_antigravity; or set update_status 1
     return $update_status
