@@ -11,9 +11,10 @@ Code talks to Anthropic directly and stores its OAuth token in the macOS
 Keychain. Sign in once with `claude login`; `claude auth status` then reports a
 native subscription session instead of `api_key_helper`.
 
-Caveman owns its generated hooks; RTK owns its Bash hook and `RTK.md` import.
-Run their native installers after bootstrap to regenerate machine-specific
-paths; see [the setup commands](../docs/setup.md#ai-harness-routing). The Rex
+RTK owns its Bash hook and `RTK.md` import; run its native installer after
+bootstrap to regenerate machine-specific paths — see
+[the setup commands](../docs/setup.md#ai-harness-routing). Caveman proxy hooks
+stay omitted while Claude Code uses direct subscription login. The Rex
 session-start hook remains independent.
 
 Shared skills are restored separately by `bin/agent-skills`; see
