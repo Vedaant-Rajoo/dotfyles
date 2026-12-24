@@ -87,12 +87,25 @@ writers in worktrees or assign one writer per file.
 ## Bin helpers
 
 Reuse `bin/` helpers: `bootstrap` installs the declared setup, `u [section ...]`
-updates selected parts, `migrate` applies pending migrations, and `agent-skills`
-maintains shared skills. Read a script's usage before running it; dry-run support
+updates selected parts, `migrate` applies pending migrations, `agent-skills`
+maintains shared skills, and `compute-lock` serializes heavy local jobs. Read a script's usage before running it; dry-run support
 varies. Check packages with `brew bundle check --file=Brewfile`; never use
 `brew bundle install` as a check, because it can adopt apps into Homebrew ownership.
 Unreferenced helpers may still be used manually; verify usage before proposing
 deletion.
+
+## Compute
+
+Many sessions share this machine concurrently. Keep local CPU and RAM bounded:
+
+- Serialize heavy local workloads across sessions with `bin/compute-lock <slot> -- <cmd>`
+  (`sim` for Xcode/iOS Simulator, `browser` for Playwright/Chrome/Lighthouse,
+  `build` for full test or build suites) instead of ad-hoc lockfiles or `pgrep` loops.
+- Scope `rg` and `find` to target directories; never run `rg --no-ignore` across
+  `~` or roots containing `node_modules`, `.git`, or `claude/projects`.
+- Run targeted test suites while iterating (`tests/run tests/<path>_test.fish`) and
+  run the full `tests/run` once before handoff.
+- Stop temporary dev servers, simulators, and background processes before finishing.
 
 ## Fish, Ghostty, and Herdr
 

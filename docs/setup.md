@@ -495,6 +495,29 @@ hook rejects anything. A symlink does not work there: T3 ignores an `AGENTS.md`
 that resolves outside the repository. The pasted copy is a hand copy; refresh it
 when the standard changes.
 
+## Compute hygiene
+
+Multiple agent sessions share one machine. Keep background and per-session
+overhead small:
+
+- **Serialize heavy local jobs.** Wrap simulator runs, browser test suites, and
+  heavy builds with `bin/compute-lock <slot> -- <cmd>` (`sim`, `browser`,
+  `build`) so concurrent sessions queue cleanly instead of thrashing RAM or
+  hitting timeouts.
+- **Avoid per-session `npx -y` stdio MCP servers.** Each `npx -y <pkg>` stdio
+  server spawns 2–3 persistent Node processes per concurrent session
+  (~110–145 MB RAM each) and checks npm metadata on startup. Keep unused stdio
+  MCP servers (`context-mode`, `mobilebuildmcp`) disabled globally in T3, scope
+  platform-specific servers such as `xcode` (`xcrun mcpbridge`) to the projects
+  that need them, and invoke globally installed binaries directly instead of
+  `npx -y`.
+- **Keep T3 background polling moderate.** Prefer the `balanced` background
+  activity profile over `performance` and raise `automaticGitFetchInterval`
+  above 15 seconds when running many concurrent threads.
+- **Unload optional daemons when unused.** Unload `dev.newedia.t3-codex-quota`
+  (`launchctl bootout "gui/$(id -u)/dev.newedia.t3-codex-quota"`) whenever Codex
+  uses its native `openai` provider rather than Caveman's proxy.
+
 ## Machine-local and ignored files
 
 | Path | Why it remains local |
