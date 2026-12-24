@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import signal
 import socketserver
-import sys
 import tempfile
 import threading
 import unittest
@@ -16,23 +15,22 @@ import urllib.error
 import urllib.request
 
 
-FAKE_CODEX = """\
-import json, os, sys, time
-with open(os.environ["CALLS"], "a") as fh:
-    fh.write("called\\n")
-with open(os.environ["CHILD_PID"], "w") as fh:
-    fh.write(str(os.getpid()))
-for line in sys.stdin:
-    request = json.loads(line)
-    if "id" not in request:
-        continue
-    if request["method"] == "initialize":
-        result = {"result": {"userAgent": "fixture"}}
-    else:
-        if os.environ.get("STALL"):
-            time.sleep(10)
-        result = json.loads(os.environ["RESPONSE"])
-    print(json.dumps({"id": request["id"], **result}), flush=True)
+FAKE_CODEX_SH = """#!/bin/sh
+printf 'called\\n' >>"$CALLS"
+printf '%s' "$$" >"$CHILD_PID"
+while IFS= read -r line; do
+    case "$line" in
+        *'"method": "initialize"'*|*'"method":"initialize"'*)
+            printf '{"id": 1, "result": {"userAgent": "fixture"}}\\n'
+            ;;
+        *'"method": "account/rateLimits/read"'*|*'"method":"account/rateLimits/read"'*)
+            if [ -n "${STALL:-}" ]; then
+                sleep 10
+            fi
+            printf '{"id": 2, %s\\n' "${RESPONSE#\\{}"
+            ;;
+    esac
+done
 """
 
 
@@ -54,20 +52,31 @@ WEEKLY = {"usedPercent": 47, "windowDurationMins": 10080, "resetsAt": 1900000000
 
 
 class QuotaTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Write the fake codex executable once so macOS pays its first-exec
+        # check once per suite rather than once per test method.
+        cls.bin_temp = tempfile.TemporaryDirectory()
+        cls.bin_dir = Path(cls.bin_temp.name)
+        binary = cls.bin_dir / "codex"
+        binary.write_text(FAKE_CODEX_SH)
+        binary.chmod(0o700)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.bin_temp.cleanup()
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        binary = self.root / "codex"
-        binary.write_text("#!" + sys.executable + "\n" + FAKE_CODEX)
-        binary.chmod(0o700)
         self.env = patch.dict(os.environ, {
             "HOME": str(self.root), "CODEX_HOME": str(self.root / ".codex"),
             "XDG_CONFIG_HOME": str(self.root / "config"),
             "XDG_DATA_HOME": str(self.root / "data"),
             "XDG_STATE_HOME": str(self.root / "state"),
             "XDG_CACHE_HOME": str(self.root / "cache"),
-            "PATH": str(self.root), "RESPONSE": json.dumps(response(WEEKLY)),
+            "PATH": f"{self.bin_dir}:/usr/bin:/bin", "RESPONSE": json.dumps(response(WEEKLY)),
             "CALLS": str(self.root / "calls"), "CHILD_PID": str(self.root / "child"),
         }, clear=True)
         self.env.start()
@@ -106,7 +115,7 @@ class QuotaTests(unittest.TestCase):
 
     def test_timeout_reaps_child(self):
         os.environ["STALL"] = "1"
-        with patch.object(quota, "RPC_TIMEOUT", 0.3):
+        with patch.object(quota, "RPC_TIMEOUT", 0.08):
             with self.assertRaises(TimeoutError):
                 quota.read_quota()
         self.assert_child_stopped()

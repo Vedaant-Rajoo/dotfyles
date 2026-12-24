@@ -43,10 +43,16 @@ function in_home
     sandbox_env MISE_OFFLINE=1 /bin/sh -c 'cd "$HOME" && exec "$@"' sh $argv
 end
 
+# Share one stub executable across every fake runtime via symlinks so macOS
+# only pays its first-exec check once instead of once per tool stub.
+set -g stub_echo $sandbox/stub-echo
+printf '#!/bin/sh\ncat "$0.out"\n' >$stub_echo
+chmod +x $stub_echo
+
 function stub --argument-names path output
     mkdir -p (path dirname $path)
-    printf '#!/bin/sh\necho "%s"\n' $output >$path
-    chmod +x $path
+    printf '%s\n' $output >$path.out
+    ln -sf $stub_echo $path
 end
 
 function command_name --argument-names tool
@@ -55,11 +61,20 @@ end
 
 # A stub install of a tool, at the directory where mise expects that backend's
 # binaries; pnpm's, for one, sit at the install root rather than in bin/.
+set -g stub_pids
 function stub_install --argument-names tool tool_version
+    set -l cmd_name (command_name $tool)
     mkdir -p $home/.local/share/mise/installs/$tool/$tool_version
-    set -l bin_dir (in_home $real_mise bin-paths $tool@$tool_version 2>/dev/null)[1]
-    test -n "$bin_dir"; or set bin_dir $home/.local/share/mise/installs/$tool/$tool_version/bin
-    stub $bin_dir/(command_name $tool) $tool_version
+    /bin/sh -c '
+        home="$1"; user="$2"; mise="$3"; tool="$4"; ver="$5"; cmd="$6"; stub_echo="$7"
+        bin_dir=$(env -i HOME="$home" USER="$user" TERM=dumb PATH=/usr/bin:/bin:/usr/sbin:/sbin MISE_OFFLINE=1 \
+            /bin/sh -c "cd \"\$HOME\" && exec \"\$@\"" sh "$mise" bin-paths "$tool@$ver" 2>/dev/null | head -n 1)
+        [ -n "$bin_dir" ] || bin_dir="$home/.local/share/mise/installs/$tool/$ver/bin"
+        mkdir -p "$bin_dir"
+        printf "%s\n" "$ver" >"$bin_dir/$cmd.out"
+        ln -sf "$stub_echo" "$bin_dir/$cmd"
+    ' _ "$home" "$USER" "$real_mise" "$tool" "$tool_version" "$cmd_name" "$stub_echo" </dev/null &
+    set -ga stub_pids $last_pid
 end
 
 # The machine defaults are whatever [tools] in the tracked config declares. A
@@ -94,6 +109,7 @@ set -g defaults_probe "echo "(string join ' ' -- "("$default_commands")")
 
 stub_install node $project_node
 stub_install python $project_python
+wait $stub_pids
 
 # ~/.local/bin is where mise's own installer puts it, and it sits ahead of
 # Homebrew, so this logging wrapper is the mise every shell finds by name.
@@ -138,23 +154,51 @@ function in_shell --argument-names mode dir script
     sandbox_env /bin/sh -c 'cd "$1" && shift && exec "$@"' sh $dir $fish_bin $flags $script </dev/null 2>&1
 end
 
+set -g probe_dir $sandbox/probes
+set -g probe_pids
+mkdir -p $probe_dir
+
+function launch_probe --argument-names name mode dir script
+    set -l flags -c
+    test "$mode" = interactive; and set flags -i -c
+    sandbox_env /bin/sh -c 'cd "$1" && shift && exec "$@"' sh $dir $fish_bin $flags $script </dev/null >"$probe_dir/$name" 2>&1 &
+    set -ga probe_pids $last_pid
+end
+
+set -l installs_before (count $home/.local/share/mise/installs/node/*)
+
 for mode in interactive script
-    assert_equal "$default_versions" "$(in_shell $mode $projects/plain $defaults_probe)" \
+    launch_probe $mode-defaults $mode $projects/plain $defaults_probe
+    launch_probe $mode-pinned $mode $projects/pinned 'echo (node) (python3)'
+    launch_probe $mode-nvmrc $mode $projects/nvmrc 'node'
+    launch_probe $mode-toml $mode $projects/toml 'echo (node) (python3)'
+    launch_probe $mode-worktree $mode $projects/worktree 'echo (node) (python3)'
+    launch_probe $mode-cd $mode $projects/plain 'set -l seen (node); cd ../pinned; set -a seen (node); cd ../plain; echo $seen (node)'
+    launch_probe $mode-missing $mode $projects/missing 'node; echo status=$status'
+    launch_probe $mode-npm $mode $projects/pinned 'echo $npm_config_prefix (command -s global-cli)'
+    launch_probe $mode-rustc $mode $projects/pinned 'rustc'
+end
+launch_probe interactive-prompt interactive $projects/plain 'emit fish_prompt; cd ../pinned; emit fish_prompt; echo (rustc) (node)'
+launch_probe nested-script interactive $projects/plain "$fish_bin -c 'cd ../pinned; node'"
+
+wait $probe_pids
+
+for mode in interactive script
+    assert_equal "$default_versions" "$(string collect <$probe_dir/$mode-defaults | string trim -r -c \n)" \
         "$mode shell: outside a project, every runtime mise/mise.toml declares answers from mise"
-    assert_equal "$project_node $project_python" "$(in_shell $mode $projects/pinned 'echo (node) (python3)')" \
+    assert_equal "$project_node $project_python" "$(string collect <$probe_dir/$mode-pinned | string trim -r -c \n)" \
         "$mode shell: .node-version and .python-version override the defaults"
-    assert_equal $project_node "$(in_shell $mode $projects/nvmrc 'node')" \
+    assert_equal $project_node "$(string collect <$probe_dir/$mode-nvmrc | string trim -r -c \n)" \
         "$mode shell: a release line in .nvmrc selects an installed version in that line"
-    assert_equal "$project_node $project_python" "$(in_shell $mode $projects/toml 'echo (node) (python3)')" \
+    assert_equal "$project_node $project_python" "$(string collect <$probe_dir/$mode-toml | string trim -r -c \n)" \
         "$mode shell: a project mise.toml overrides the defaults"
-    assert_equal "$default_node $default_python" "$(in_shell $mode $projects/worktree 'echo (node) (python3)')" \
+    assert_equal "$default_node $default_python" "$(string collect <$probe_dir/$mode-worktree | string trim -r -c \n)" \
         "$mode shell: a worktree copy of the global config is not applied"
     assert_equal "$default_node $project_node $default_node" \
-        "$(in_shell $mode $projects/plain 'set -l seen (node); cd ../pinned; set -a seen (node); cd ../plain; echo $seen (node)')" \
+        "$(string collect <$probe_dir/$mode-cd | string trim -r -c \n)" \
         "$mode shell: changing directory switches versions immediately"
 
-    set -l installs_before (count $home/.local/share/mise/installs/node/*)
-    set -l output (in_shell $mode $projects/missing 'node; echo status=$status')
+    set -l output (cat $probe_dir/$mode-missing)
     assert_equal status=1 "$output[-1]" \
         "$mode shell: a pinned version that is not installed fails"
     assert_equal 1 (count (string match -e 'mise install' -- $output)) \
@@ -163,19 +207,19 @@ for mode in interactive script
         "$mode shell: a missing pinned version is never installed implicitly"
 
     assert_equal "$home/.node_modules $home/.node_modules/bin/global-cli" \
-        "$(in_shell $mode $projects/pinned 'echo $npm_config_prefix (command -s global-cli)')" \
+        "$(string collect <$probe_dir/$mode-npm | string trim -r -c \n)" \
         "$mode shell: npm globals keep one prefix whichever Node is selected"
-    assert_equal rustup-proxy "$(in_shell $mode $projects/pinned 'rustc')" \
+    assert_equal rustup-proxy "$(string collect <$probe_dir/$mode-rustc | string trim -r -c \n)" \
         "$mode shell: rustc is the rustup proxy"
 end
 
 assert_equal "rustup-proxy $project_node" \
-    "$(in_shell interactive $projects/plain 'emit fish_prompt; cd ../pinned; emit fish_prompt; echo (rustc) (node)')" \
+    "$(string collect <$probe_dir/interactive-prompt | string trim -r -c \n)" \
     'interactive shell: prompts and directory changes keep the rustup proxy first'
 
 # A script inherits its parent shell's PATH, but must follow its own directory.
 assert_equal $project_node \
-    "$(in_shell interactive $projects/plain "$fish_bin -c 'cd ../pinned; node'")" \
+    "$(string collect <$probe_dir/nested-script | string trim -r -c \n)" \
     'a script started from an interactive shell follows its own directory'
 
 for mode in interactive script
