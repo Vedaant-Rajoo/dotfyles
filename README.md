@@ -56,8 +56,7 @@ bin/bootstrap --with-herdr-service  # also start Herdr through brew services
    the official rustup installer, plus the npm tools this config needs, including pinned `postplan`.
 5. **Wiring** — native Claude installation, the shared agent skills listed in
    [`agents/skill-lock.json`](agents/skill-lock.json) and Ardia's bundled skills when its CLI is available,
-   the [`dev.newedia.t3-awake`](docs/t3-awake.md)
-   LaunchAgent, repo hooks, pending [migrations](migrations/README.md), and the optional
+   repo hooks, pending [migrations](migrations/README.md), and the optional
    `--with-defaults` / `--with-herdr-service` steps.
 
 The App Store must be signed in before `mas` installs entries; after a reported failure, sign in and re-run bootstrap.
@@ -69,8 +68,8 @@ The App Store must be signed in before `mas` installs entries; after a reported 
 | `Brewfile` | Full Homebrew formula, cask, tap, and Mac App Store manifest |
 | `agents/` | Install list of the shared agent skills, restored and updated by `bin/agent-skills` |
 | `bin/` | Bootstrap, application linkers, and maintenance tools |
-| [`docs/`](docs/setup.md) | Per-machine setup checklist and the t3-awake operating guide |
-| `launchd/` | LaunchAgent for the T3 wake hold |
+| [`docs/`](docs/setup.md) | Per-machine setup checklist |
+| `launchd/` | Optional LaunchAgent for the Codex quota feed |
 | `migrations/` | Migration guide; no scripts ship while this setup runs on one machine |
 | `mise/` | Global mise config: the default language runtimes, and how projects override them |
 | `tests/` | Fish test suites and the shared harness |
@@ -174,11 +173,11 @@ tests/bin/bootstrap_test.fish            tests/fish/conf.d/runtime-selection_tes
 tests/bin/u_test.fish                    tests/fish/conf.d/init-cache_test.fish
 tests/bin/u-cask-lifecycle_test.fish     tests/git/hooks/commit-msg_test.fish
 tests/bin/agent-skills_test.fish         tests/gitignore_test.fish
-tests/bin/t3_awake_test.fish             tests/bin/migrate_test.fish
+tests/bin/migrate_test.fish              tests/bin/t3-codex-quota_test.fish
 ```
 
 `runtime-selection` needs mise on `PATH`, or `MISE_TEST_BIN` set to a mise binary.
-`u-cask-lifecycle` and `t3_awake` exercise macOS services. So far every suite has run on macOS
+`u-cask-lifecycle` exercises macOS services. So far every suite has run on macOS
 only.
 
 ## Linux
@@ -205,4 +204,3 @@ guards most optional commands; the Brewfile itself is Mac-first by design. For L
 - [AGENTS.md](AGENTS.md) — working rules for agents changing this repository.
 - [claude/README.md](claude/README.md) — why this repo *is* `~/.claude`.
 - [fish/README.md](fish/README.md) — Fish layout, plugins, and init cache.
-- [docs/t3-awake.md](docs/t3-awake.md) — the T3 Code activity wake hold.

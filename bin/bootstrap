@@ -301,11 +301,6 @@ if ! run "$FISH_BIN" "$REPO_ROOT/bin/agent-skills" restore; then
 	warn "agent skill restore failed; run bin/agent-skills restore again"
 fi
 
-printf '\n==> T3 Code activity wake hold\n'
-if ! run "$REPO_ROOT/bin/t3_awake" install; then
-	warn "t3_awake install failed; run bin/t3_awake install again after launching T3 Code once"
-fi
-
 printf '\n==> Repository hooks\n'
 # Absolute, so every worktree of this repo runs the main checkout's hooks.
 run git -C "$REPO_ROOT" config core.hooksPath "$REPO_ROOT/git/hooks"
