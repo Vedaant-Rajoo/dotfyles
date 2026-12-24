@@ -69,7 +69,6 @@ The App Store must be signed in before `mas` installs entries; after a reported 
 | `agents/` | Install list of the shared agent skills, restored and updated by `bin/agent-skills` |
 | `bin/` | Bootstrap, application linkers, and maintenance tools |
 | [`docs/`](docs/setup.md) | Per-machine setup checklist |
-| `launchd/` | Optional LaunchAgent for the Codex quota feed |
 | `migrations/` | Migration guide; no scripts ship while this setup runs on one machine |
 | `mise/` | Global mise config: the default language runtimes, and how projects override them |
 | `tests/` | Fish test suites and the shared harness |
@@ -102,7 +101,6 @@ The App Store must be signed in before `mas` installs entries; after a reported 
 | App Designer skill | Manual install from the downloaded bundle | machine-local `~/.agents/skills/app-designer`; [setup](docs/setup.md#app-designer) | Replace from a new bundle and rerun the renderer check |
 | Ardia browser and computer-use skills | Ardia CLI, through `bin/agent-skills` | Ardia cask in `Brewfile`; bundle in `bin/agent-skills` | Ardia updates and `bin/u` |
 | AI provider selection and authentication | each harness | native harness settings; credentials remain machine-local | each harness's settings and login flow |
-| Codex quota display through Caveman | this repo; launchd runs the reader | `bin/t3-codex-quota`, `launchd/dev.newedia.t3-codex-quota.plist`; machine-local T3 HTTP source | [quota setup](docs/setup.md#codex-usage-limits-in-t3) |
 | Running apps during cask upgrades | `bin/u` | | quits them with consent, upgrades, reopens them |
 | Migrations for additional machines (none ship yet) | `bin/migrate` | `migrations/` | `bin/bootstrap`, `bin/u` |
 | Credentials, sessions, caches | each machine | not tracked | |
@@ -173,7 +171,7 @@ tests/bin/bootstrap_test.fish            tests/fish/conf.d/runtime-selection_tes
 tests/bin/u_test.fish                    tests/fish/conf.d/init-cache_test.fish
 tests/bin/u-cask-lifecycle_test.fish     tests/git/hooks/commit-msg_test.fish
 tests/bin/agent-skills_test.fish         tests/gitignore_test.fish
-tests/bin/migrate_test.fish              tests/bin/t3-codex-quota_test.fish
+tests/bin/migrate_test.fish
 ```
 
 `runtime-selection` needs mise on `PATH`, or `MISE_TEST_BIN` set to a mise binary.
