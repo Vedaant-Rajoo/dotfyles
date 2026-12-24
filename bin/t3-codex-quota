@@ -148,6 +148,30 @@ def make_server(token, port=20129):
     return server
 
 
+class _StopServer(BaseException):
+    pass
+
+
+def serve(server):
+    # BaseServer.serve_forever() defaults to a 0.5s poll loop (~172,800 idle
+    # wakeups/day). Block indefinitely in select() until a request or signal.
+    server.timeout = None
+
+    def handle_stop(signum, frame):
+        raise _StopServer()
+
+    previous_term = signal.signal(signal.SIGTERM, handle_stop)
+    previous_int = signal.signal(signal.SIGINT, handle_stop)
+    try:
+        while True:
+            server.handle_request()
+    except _StopServer:
+        pass
+    finally:
+        signal.signal(signal.SIGTERM, previous_term)
+        signal.signal(signal.SIGINT, previous_int)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("read", "serve"))
@@ -159,7 +183,7 @@ def main():
         if len(token) < 32:
             raise RuntimeError("Quota token must contain at least 32 bytes")
         with make_server(token) as server:
-            server.serve_forever()
+            serve(server)
 
 
 if __name__ == "__main__":
