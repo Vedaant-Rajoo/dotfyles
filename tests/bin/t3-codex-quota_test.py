@@ -5,31 +5,35 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import signal
+import socketserver
 import sys
 import tempfile
 import threading
-import time
 import unittest
 from unittest.mock import patch
 import urllib.error
 import urllib.request
 
 
-if sys.argv[-1:] == ["--fake-codex"]:
-    Path(os.environ["CALLS"]).open("a").write("called\n")
-    Path(os.environ["CHILD_PID"]).write_text(str(os.getpid()))
-    for line in sys.stdin:
-        request = json.loads(line)
-        if "id" not in request:
-            continue
-        if request["method"] == "initialize":
-            result = {"result": {"userAgent": "fixture"}}
-        else:
-            if os.environ.get("STALL"):
-                time.sleep(10)
-            result = json.loads(os.environ["RESPONSE"])
-        print(json.dumps({"id": request["id"], **result}), flush=True)
-    sys.exit(0)
+FAKE_CODEX = """\
+import json, os, sys, time
+with open(os.environ["CALLS"], "a") as fh:
+    fh.write("called\\n")
+with open(os.environ["CHILD_PID"], "w") as fh:
+    fh.write(str(os.getpid()))
+for line in sys.stdin:
+    request = json.loads(line)
+    if "id" not in request:
+        continue
+    if request["method"] == "initialize":
+        result = {"result": {"userAgent": "fixture"}}
+    else:
+        if os.environ.get("STALL"):
+            time.sleep(10)
+        result = json.loads(os.environ["RESPONSE"])
+    print(json.dumps({"id": request["id"], **result}), flush=True)
+"""
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -55,9 +59,7 @@ class QuotaTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         binary = self.root / "codex"
-        binary.write_text("#!" + sys.executable + "\nimport os\nos.execv(" + repr(sys.executable)
-                          + ", [" + repr(sys.executable) + ", " + repr(str(Path(__file__).resolve()))
-                          + ", '--fake-codex'])\n")
+        binary.write_text("#!" + sys.executable + "\n" + FAKE_CODEX)
         binary.chmod(0o700)
         self.env = patch.dict(os.environ, {
             "HOME": str(self.root), "CODEX_HOME": str(self.root / ".codex"),
@@ -153,6 +155,38 @@ class QuotaTests(unittest.TestCase):
         self.assertEqual(status, 503)
         self.assertNotIn("private-token", json.dumps(body))
         self.assertNotIn("accounts", body)
+
+    def test_serve_blocks_without_polling_and_exits_on_sigterm(self):
+        server = quota.make_server(b"fixture-secret", 0)
+        self.addCleanup(server.server_close)
+        timeouts = []
+        selector_cls = socketserver._ServerSelector
+        original_select = selector_cls.select
+
+        def spy_select(selector_self, timeout=None):
+            timeouts.append(timeout)
+            return original_select(selector_self, timeout)
+
+        def client():
+            request = urllib.request.Request(
+                "http://127.0.0.1:%d/quota" % server.server_port,
+                headers={"Authorization": "Bearer fixture-secret"},
+            )
+            with urllib.request.urlopen(request, timeout=3) as result:
+                self.assertEqual(result.status, 200)
+            os.kill(os.getpid(), signal.SIGTERM)
+
+        thread = threading.Thread(target=client)
+        thread.start()
+        try:
+            with patch.object(selector_cls, "select", spy_select):
+                quota.serve(server)
+        finally:
+            thread.join(timeout=3)
+            self.assertFalse(thread.is_alive())
+
+        self.assertTrue(timeouts)
+        self.assertTrue(all(t is None for t in timeouts), f"expected blocking select(None), got {timeouts}")
 
 
 if __name__ == "__main__":
