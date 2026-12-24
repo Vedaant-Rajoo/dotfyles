@@ -352,30 +352,36 @@ set -g U_FAILURES
 source "$repo_root/bin/u"
 
 set -g u_mock_root (harness_tmpdir)
+set -g u_base_fixtures "$u_mock_root/base-fixtures"
 set -gx U_MOCK_DIR "$u_mock_root/fixtures"
 set -gx U_MOCK_LOG "$u_mock_root/calls.log"
+set -gx U_MOCK_HANDLERS "$u_mock_root/handlers"
 set -g u_mock_bin "$u_mock_root/bin"
-# Executable Fish mocks start with --no-config: configuration, including the
-# vendor_conf.d snippet Homebrew's mise installs for `mise activate`, would
-# reorder PATH or wrap commands and hand a mocked call to the real tool.
 set -gx XDG_CONFIG_HOME "$u_mock_root/config"
 set -gx XDG_STATE_HOME "$u_mock_root/state"
-mkdir -p "$U_MOCK_DIR" "$u_mock_bin" "$XDG_CONFIG_HOME"
+mkdir -p "$u_base_fixtures" "$U_MOCK_DIR" "$U_MOCK_HANDLERS" "$u_mock_bin" "$XDG_CONFIG_HOME" "$XDG_STATE_HOME"
 touch "$U_MOCK_LOG"
 
-# Write an executable POSIX sh PATH mock. Every mock first logs its invocation
-# to U_MOCK_LOG so assertions can pin call shapes and order. Using /bin/sh
-# avoids spawning a full Fish interpreter on each of the hundreds of mock calls.
+# One shared /bin/sh dispatcher symlinked by each mock name avoids macOS's
+# ~110ms first-exec verification tax on 17 separate freshly-created scripts
+# while keeping real executables on PATH and never loading Fish vendor_conf.d.
+printf '%s\n' \
+    '#!/bin/sh' \
+    'name="${0##*/}"' \
+    'echo "$name $*" >>"$U_MOCK_LOG"' \
+    '. "$U_MOCK_HANDLERS/$name.sh"' >"$u_mock_bin/_dispatch"
+chmod +x "$u_mock_bin/_dispatch"
+
 function u_test_mock --argument-names name body
-    printf '#!/bin/sh\necho "%s $*" >>"$U_MOCK_LOG"\n%s\n' $name $body >"$u_mock_bin/$name"
-    chmod +x "$u_mock_bin/$name"
+    printf '%s\n' $body >"$U_MOCK_HANDLERS/$name.sh"
+    ln -sf "$u_mock_bin/_dispatch" "$u_mock_bin/$name"
 end
 
 # The mocks pin the whole invocation shape, so a production change that drops
 # --json=v2 or -l JavaScript fails here instead of only in a real run.
 u_test_mock brew 'if [ "$1" = info ] && [ "$2" = --cask ] && [ "$3" = --json=v2 ] && [ $# -ge 4 ]; then
     if [ -e "$U_MOCK_DIR/exit-brew-info" ]; then
-        read -r code <"$U_MOCK_DIR/exit-brew-info"
+        read -r code <"$U_MOCK_DIR/exit-brew-info" || true
         exit "$code"
     fi
     cat "$U_MOCK_DIR/cask-info.json"
@@ -384,7 +390,7 @@ fi
 if [ "$1" = outdated ] && [ "$2" = --json=v2 ]; then
     cat "$U_MOCK_DIR/outdated.json"
     if [ -e "$U_MOCK_DIR/exit-brew-outdated" ]; then
-        read -r code <"$U_MOCK_DIR/exit-brew-outdated"
+        read -r code <"$U_MOCK_DIR/exit-brew-outdated" || true
         exit "$code"
     fi
     exit 0
@@ -403,12 +409,12 @@ if [ "$1" = upgrade ] && { [ "$2" = --formula ] || [ "$2" = --cask ]; }; then
     # closing terminal would.
     signal_fixture="$U_MOCK_DIR/signal-brew-upgrade-$kind-$joined"
     if [ -e "$signal_fixture" ]; then
-        read -r sig <"$signal_fixture"
+        read -r sig <"$signal_fixture" || true
         kill -s "$sig" "$PPID"
     fi
     exit_fixture="$U_MOCK_DIR/exit-brew-upgrade-$kind-$joined"
     if [ -e "$exit_fixture" ]; then
-        read -r code <"$exit_fixture"
+        read -r code <"$exit_fixture" || true
         exit "$code"
     fi
     exit 0
@@ -416,7 +422,7 @@ fi
 case "$1" in
 update|cleanup|doctor)
     if [ -e "$U_MOCK_DIR/exit-brew-$1" ]; then
-        read -r code <"$U_MOCK_DIR/exit-brew-$1"
+        read -r code <"$U_MOCK_DIR/exit-brew-$1" || true
         exit "$code"
     fi
     exit 0
@@ -431,57 +437,53 @@ exit 64'
 # without a queue serves its inspect fixture verbatim.
 u_test_mock osascript 'case "$3" in
 */u-cask-lifecycle.js) ;;
-*)
-    echo "osascript mock: unexpected invocation: $*" >>"$U_MOCK_LOG"
-    exit 64
-    ;;
+*) echo "osascript mock: unexpected invocation: $*" >>"$U_MOCK_LOG"; exit 64 ;;
 esac
 if [ "$1" != -l ] || [ "$2" != JavaScript ]; then
     echo "osascript mock: unexpected invocation: $*" >>"$U_MOCK_LOG"
     exit 64
 fi
-cmd="$4"
-if [ "$cmd" = inspect ]; then
+command="$4"
+if [ "$command" = inspect ]; then
     key=$(printf "%s" "$5" | tr / _)
-    fixture="$U_MOCK_DIR/inspect$key.json"
+    fixture="$U_MOCK_DIR/inspect${key}.json"
     if [ ! -e "$fixture" ]; then
         echo "osascript mock: no fixture for $5" >>"$U_MOCK_LOG"
         exit 66
     fi
-    bundle_id=$(jq -r .bundleId <"$fixture")
-    queue="$U_MOCK_DIR/running-$(printf "%s" "$bundle_id" | tr / _)"
+    bid=$(sed -n '\''s/.*"bundleId"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p'\'' "$fixture" | head -n 1)
+    bkey=$(printf "%s" "$bid" | tr / _)
+    queue="$U_MOCK_DIR/running-$bkey"
     if [ ! -e "$queue" ]; then
         cat "$fixture"
         exit 0
     fi
-    head=""
-    IFS= read -r head <"$queue" || true
-    pids="[]"
-    if [ -n "$head" ] && [ "$head" != - ]; then
-        pids="[$head]"
+    IFS= read -r first <"$queue" || first=""
+    pids=""
+    if [ -n "$first" ] && [ "$first" != - ]; then
+        pids="$first"
     fi
-    jq --argjson pids "$pids" ".pids = \$pids" <"$fixture"
+    printf '\''{"path":"%s","bundleId":"%s","pids":[%s]}\n'\'' "$5" "$bid" "$pids"
     exit 0
 fi
-case "$cmd" in
+case "$command" in
 running|terminate|force-terminate)
-    bundle_key=$(printf "%s" "$5" | tr / _)
+    bkey=$(printf "%s" "$5" | tr / _)
     pids=""
-    if [ "$cmd" = running ]; then
-        queue="$U_MOCK_DIR/running-$bundle_key"
+    if [ "$command" = running ]; then
+        queue="$U_MOCK_DIR/running-$bkey"
         if [ -e "$queue" ]; then
-            head=""
-            IFS= read -r head <"$queue" || true
-            if [ -n "$head" ] && [ "$head" != - ]; then
-                pids="$head"
+            IFS= read -r first <"$queue" || first=""
+            if [ -n "$first" ] && [ "$first" != - ]; then
+                pids="$first"
             fi
-            tail_lines=$(sed 1d "$queue")
-            if [ -n "$tail_lines" ]; then
-                printf "%s\n" "$tail_lines" >"$queue"
+            rest=$(tail -n +2 "$queue")
+            if [ -n "$rest" ]; then
+                printf "%s\n" "$rest" >"$queue.tmp" && mv "$queue.tmp" "$queue"
             fi
         fi
     fi
-    printf "{\"bundleId\":\"%s\",\"pids\":[%s]}\n" "$5" "$pids"
+    printf '\''{"bundleId":"%s","pids":[%s]}\n'\'' "$5" "$pids"
     exit 0
     ;;
 esac
@@ -519,6 +521,7 @@ u_test_mock mise 'echo "cwd mise $PWD" >>"$U_MOCK_LOG"
 exit 0'
 u_test_mock rustup 'exit 0'
 u_test_mock agent-skills 'exit 0'
+u_test_mock caveman 'exit 0'
 u_test_mock fisher '[ -e "$U_MOCK_DIR/exit-fisher" ] && exit 1; exit 0'
 u_test_mock migrate '[ -e "$U_MOCK_DIR/exit-migrate" ] && exit 1; exit 0'
 u_test_mock npm 'echo "cwd npm $PWD" >>"$U_MOCK_LOG"
@@ -534,7 +537,7 @@ exit 0'
 u_test_mock tee '/usr/bin/tee "$@"
 tee_status=$?
 if [ -e "$U_MOCK_DIR/exit-tee" ]; then
-    read -r code <"$U_MOCK_DIR/exit-tee"
+    read -r code <"$U_MOCK_DIR/exit-tee" || true
     exit "$code"
 fi
 exit "$tee_status"'
@@ -549,33 +552,39 @@ set -g u_cask_calm_json '{"token":"calm","artifacts":[{"app":["Calm.app"],"targe
 set -g u_cask_font_json '{"token":"font-hack","artifacts":[{"font":["Hack-Regular.ttf"]}]}'
 set -g u_cask_bad_json '{"token":"bad-target","artifacts":[{"app":["Bad.app"]}]}'
 
+# Multi-line JSON without invoking jq per case, so parsers keep proving they
+# read every argument line.
 function u_test_write_cask_info
-    # Pretty-print so the parsers keep proving they read every argument line.
-    printf '%s\n' $argv | jq . >"$U_MOCK_DIR/cask-info.json"
+    set -l joined (string join ,\n\ \ \ \  -- $argv)
+    printf '{\n  "casks": [\n    %s\n  ]\n}\n' "$joined" >"$U_MOCK_DIR/cask-info.json"
 end
 
 function u_test_write_inspect --argument-names bundle_path json
-    printf '%s\n' $json | jq . >"$U_MOCK_DIR/inspect"(string replace -a / _ -- $bundle_path)".json"
+    set -l name "inspect"(string replace -a / _ -- $bundle_path)".json"
+    printf '%s\n' $json >"$u_base_fixtures/$name"
+    cp "$u_base_fixtures/$name" "$U_MOCK_DIR/$name"
 end
 
 function u_test_running --argument-names bundle_id
     printf '%s\n' $argv[2..-1] >"$U_MOCK_DIR/running-"(string replace -a / _ -- $bundle_id)
 end
 
-function u_test_reset
-    set -l fixtures "$U_MOCK_DIR"/running-* "$U_MOCK_DIR"/exit-* "$U_MOCK_DIR"/signal-* \
-        "$U_MOCK_DIR"/gum-* "$U_MOCK_DIR"/open-* "$U_MOCK_DIR"/outdated.json \
-        "$U_MOCK_DIR"/cask-info.json
-    test (count $fixtures) -gt 0; and rm -f -- $fixtures
-    printf '' >"$U_MOCK_LOG"
-end
+set -g u_test_log_lines
+set -g u_test_pids
 
 function u_test_calls --argument-names pattern
-    grep -c -e $pattern "$U_MOCK_LOG"
+    count (string match -r -- $pattern $u_test_log_lines)
 end
 
 function u_test_call_line --argument-names pattern
-    grep -n -m 1 -e "$pattern" "$U_MOCK_LOG" | string split -m 1 : | head -n 1
+    set -l idx 0
+    for line in $u_test_log_lines
+        set idx (math $idx + 1)
+        if string match -qr -- $pattern $line
+            echo $idx
+            return
+        end
+    end
 end
 
 function assert_call_before --argument-names earlier_pattern later_pattern description
@@ -599,16 +608,39 @@ function u_test_output_contains --argument-names needle
     end
 end
 
-# Arguments after start_dir pass through to u_main as section names.
-function u_test_run_main --argument-names case_name start_dir
-    set -l output_file "$u_mock_root/$case_name.out"
-    test -n "$start_dir"; or set start_dir $PWD
-    cd $start_dir
-    env U_TEST_MODE=1 U_MOCK_DIR="$U_MOCK_DIR" U_MOCK_LOG="$U_MOCK_LOG" \
-        U_AGENT_SKILLS="$u_mock_bin/agent-skills" U_MIGRATE="$u_mock_bin/migrate" fish --no-config -c 'source "$argv[1]"; u_main $argv[2..-1]' "$repo_root/bin/u" $argv[3..-1] >"$output_file" 2>&1
-    set -g u_test_main_status $status
-    cd $repo_root
-    set -g u_test_main_output (string collect <"$output_file")
+# Prepare an isolated per-case fixture/state/log directory so independent
+# end-to-end cases can execute concurrently.
+function u_test_case --argument-names case_name
+    set -l dir "$u_mock_root/cases/$case_name"
+    mkdir -p "$dir/fixtures" "$dir/state"
+    cp $u_base_fixtures/*.json "$dir/fixtures/"
+    set -gx U_MOCK_DIR "$dir/fixtures"
+    set -gx U_MOCK_LOG "$dir/calls.log"
+    set -g u_case_state "$dir/state"
+    printf '' >"$U_MOCK_LOG"
+end
+
+function u_test_launch --argument-names case_name start_dir
+    set -l dir "$u_mock_root/cases/$case_name"
+    test -n "$start_dir"; or set start_dir $repo_root
+    /bin/sh -c '
+        cd "$1" || exit 1
+        out="$2"; status_file="$3"; u_script="$4"
+        shift 4
+        fish --no-config -c '\''source "$argv[1]"; u_main $argv[2..-1]'\'' "$u_script" "$@" >"$out" 2>&1
+        printf "%s\n" "$?" >"$status_file"
+    ' _ "$start_dir" "$dir/out" "$dir/status" "$repo_root/bin/u" $argv[3..-1] </dev/null &
+    set -ga u_test_pids $last_pid
+end
+
+function u_test_load --argument-names case_name
+    set -l dir "$u_mock_root/cases/$case_name"
+    set -gx U_MOCK_DIR "$dir/fixtures"
+    set -gx U_MOCK_LOG "$dir/calls.log"
+    set -gx XDG_STATE_HOME "$dir/state"
+    set -g u_test_main_status (cat "$dir/status")
+    set -g u_test_main_output (string collect <"$dir/out")
+    set -g u_test_log_lines (cat "$U_MOCK_LOG")
 end
 
 u_test_write_inspect /Applications/Cursor.app '{"path":"/Applications/Cursor.app","bundleId":"com.todesktop.230313mzl4w4u92","pids":[111]}'
@@ -616,7 +648,6 @@ u_test_write_inspect /Applications/Calm.app '{"path":"/Applications/Calm.app","b
 
 # u_inspect_app
 
-u_test_reset
 assert_equal '/Applications/Cursor.app|com.todesktop.230313mzl4w4u92|111' \
     "$(u_inspect_app /Applications/Cursor.app | string replace -a \t '|')" \
     'inspect app emits path, bundle identifier, and PIDs'
@@ -631,15 +662,177 @@ assert_equal 1 $status 'inspect app propagates a helper failure'
 u_inspect_app >/dev/null 2>&1
 assert_equal 1 $status 'inspect app rejects an empty bundle path'
 
-# Main flow
+# ---------------------------------------------------------------------------
+# Main flow — launch all independent end-to-end cases concurrently, then verify
+# every case in deterministic order.
+# ---------------------------------------------------------------------------
 
-u_test_reset
+set -lx U_TEST_MODE 1
+set -lx U_AGENT_SKILLS "$u_mock_bin/agent-skills"
+set -lx U_MIGRATE "$u_mock_bin/migrate"
+
+u_test_case no-outdated
 printf '%s\n' '{"formulae":[],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
-u_test_run_main no-outdated
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch no-outdated; end
+
+set -l pinned_project (harness_tmpdir)
+echo 18.20.8 >$pinned_project/.node-version
+u_test_case pinned-project
+printf '%s\n' '{"formulae":[],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch pinned-project $pinned_project; end
+
+u_test_case npm-outdated
+printf '%s\n' '{"formulae":[],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
+printf '%s\n' '{"postplan":{},"localtunnel":{}}' >"$U_MOCK_DIR/npm-outdated.json"
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch npm-outdated; end
+
+set -l caveman_home (harness_tmpdir)
+mkdir -p "$caveman_home/.caveman"
+u_test_case caveman-sync
+printf '%s\n' '{"@caveman-ai/cli":{}}' >"$U_MOCK_DIR/npm-outdated.json"
+begin; set -lx HOME "$caveman_home"; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch caveman-sync $repo_root npm; end
+
+u_test_case caveman-skip
+printf '%s\n' '{"localtunnel":{}}' >"$U_MOCK_DIR/npm-outdated.json"
+begin; set -lx HOME "$caveman_home"; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch caveman-skip $repo_root npm; end
+
+u_test_case fisher-failure
+printf '%s\n' '{"formulae":[],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
+touch "$U_MOCK_DIR/exit-fisher"
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch fisher-failure; end
+
+u_test_case mise-failure
+printf '%s\n' '{"formulae":[],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
+touch "$U_MOCK_DIR/exit-mise-upgrade"
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch mise-failure; end
+
+u_test_case migrate-failure
+printf '%s\n' '{"formulae":[],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
+touch "$U_MOCK_DIR/exit-migrate"
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch migrate-failure; end
+
+u_test_case confirm-decline
+printf '%s\n' '{"formulae":[],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
+touch "$U_MOCK_DIR/gum-confirm-decline"
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch confirm-decline; end
+
+u_test_case outdated-failure
+printf '%s\n' '{"formulae":[],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
+printf '6\n' >"$U_MOCK_DIR/exit-brew-outdated"
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch outdated-failure; end
+
+u_test_case doctor-failure
+printf '%s\n' '{"formulae":[],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
+printf '4\n' >"$U_MOCK_DIR/exit-brew-doctor"
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch doctor-failure; end
+
+u_test_case formula-only
+printf '%s\n' '{"formulae":[{"name":"jq"},{"name":"fish"}],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch formula-only; end
+
+u_test_case formula-failure
+printf '%s\n' '{"formulae":[{"name":"jq"}],"casks":[{"name":"font-hack"}]}' >"$U_MOCK_DIR/outdated.json"
+u_test_write_cask_info $u_cask_font_json
+printf '7\n' >"$U_MOCK_DIR/exit-brew-upgrade-formula-jq"
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch formula-failure; end
+
+u_test_case non-app-cask
+printf '%s\n' '{"formulae":[],"casks":[{"name":"font-hack"}]}' >"$U_MOCK_DIR/outdated.json"
+u_test_write_cask_info $u_cask_font_json
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch non-app-cask; end
+
+u_test_case cleanup-failure
+printf '%s\n' '{"formulae":[],"casks":[{"name":"font-hack"}]}' >"$U_MOCK_DIR/outdated.json"
+u_test_write_cask_info $u_cask_font_json
+printf '8\n' >"$U_MOCK_DIR/exit-brew-cleanup"
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch cleanup-failure; end
+
+u_test_case info-failure
+printf '%s\n' '{"formulae":[],"casks":[{"name":"cursor"},{"name":"calm"}]}' >"$U_MOCK_DIR/outdated.json"
+printf '3\n' >"$U_MOCK_DIR/exit-brew-info"
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch info-failure; end
+
+u_test_case preparation-failure
+printf '%s\n' '{"formulae":[],"casks":[{"name":"bad-target"},{"name":"calm"}]}' >"$U_MOCK_DIR/outdated.json"
+u_test_write_cask_info $u_cask_bad_json $u_cask_calm_json
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch preparation-failure; end
+
+u_test_case eligible-casks
+printf '%s\n' '{"formulae":[{"name":"jq"}],"casks":[{"name":"cursor"},{"name":"calm"}]}' >"$U_MOCK_DIR/outdated.json"
+u_test_write_cask_info $u_cask_cursor_json $u_cask_calm_json
+u_test_running com.todesktop.230313mzl4w4u92 111 -
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch eligible-casks; end
+
+u_test_case cask-failure
+printf '%s\n' '{"formulae":[],"casks":[{"name":"cursor"},{"name":"calm"}]}' >"$U_MOCK_DIR/outdated.json"
+u_test_write_cask_info $u_cask_cursor_json $u_cask_calm_json
+printf '9\n' >"$U_MOCK_DIR/exit-brew-upgrade-cask-cursor"
+u_test_running com.todesktop.230313mzl4w4u92 111 -
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch cask-failure; end
+
+u_test_case deliberate-skip
+printf '%s\n' '{"formulae":[],"casks":[{"name":"cursor"},{"name":"font-hack"}]}' >"$U_MOCK_DIR/outdated.json"
+u_test_write_cask_info $u_cask_cursor_json $u_cask_font_json
+touch "$U_MOCK_DIR/gum-running-decline"
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch deliberate-skip; end
+
+u_test_case force-decline
+printf '%s\n' '{"formulae":[],"casks":[{"name":"cursor"}]}' >"$U_MOCK_DIR/outdated.json"
+u_test_write_cask_info $u_cask_cursor_json
+u_test_running com.todesktop.230313mzl4w4u92 111
+touch "$U_MOCK_DIR/gum-force-decline"
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch force-decline; end
+
+u_test_case force-failure
+printf '%s\n' '{"formulae":[],"casks":[{"name":"cursor"}]}' >"$U_MOCK_DIR/outdated.json"
+u_test_write_cask_info $u_cask_cursor_json
+u_test_running com.todesktop.230313mzl4w4u92 111
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch force-failure; end
+
+u_test_case recheck-appears
+printf '%s\n' '{"formulae":[],"casks":[{"name":"cursor"}]}' >"$U_MOCK_DIR/outdated.json"
+u_test_write_cask_info $u_cask_cursor_json
+u_test_running com.todesktop.230313mzl4w4u92 111 - 222
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch recheck-appears; end
+
+u_test_case reopen-failure
+printf '%s\n' '{"formulae":[],"casks":[{"name":"cursor"}]}' >"$U_MOCK_DIR/outdated.json"
+u_test_write_cask_info $u_cask_cursor_json
+u_test_running com.todesktop.230313mzl4w4u92 111 -
+touch "$U_MOCK_DIR/open-always-fail"
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch reopen-failure; end
+
+u_test_case tee-failure
+printf '%s\n' '{"formulae":[],"casks":[{"name":"calm"}]}' >"$U_MOCK_DIR/outdated.json"
+u_test_write_cask_info $u_cask_calm_json
+printf '1\n' >"$U_MOCK_DIR/exit-tee"
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch tee-failure; end
+
+for case in INT:130 TERM:143
+    set -l signal (string split : -- $case)[1]
+    u_test_case interrupted-$signal
+    printf '%s\n' '{"formulae":[],"casks":[{"name":"cursor"},{"name":"calm"}]}' >"$U_MOCK_DIR/outdated.json"
+    u_test_write_cask_info $u_cask_cursor_json $u_cask_calm_json
+    u_test_running com.todesktop.230313mzl4w4u92 111 -
+    echo $signal >"$U_MOCK_DIR/signal-brew-upgrade-cask-cursor"
+    begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch interrupted-$signal; end
+end
+
+u_test_case sections-selected
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch sections-selected $repo_root mas fisher; end
+
+u_test_case sections-unknown
+begin; set -lx XDG_STATE_HOME "$u_case_state"; u_test_launch sections-unknown $repo_root brw; end
+
+wait $u_test_pids
+
+# Verify all cases in deterministic order
+
+u_test_load no-outdated
 assert_equal 0 $u_test_main_status 'main succeeds when no packages are outdated'
 assert_equal 1 (u_test_calls '^nvim ') \
     'main performs all Neovim maintenance in one invocation'
-assert_equal 1 (u_test_calls '^nvim --headless +lua vim\.pack\.update(nil, { force = true }) +qa$') \
+assert_equal 1 (u_test_calls '^nvim --headless \+lua vim\.pack\.update\(nil, \{ force = true \}\) \+qa$') \
     'the Neovim invocation carries every maintenance command'
 assert_equal 1 (u_test_calls '^brew update$') \
     'main end-to-end cases use the Homebrew update mock'
@@ -664,164 +857,98 @@ assert_equal 1 (u_test_calls '^fisher update$') 'main updates Fisher plugins'
 assert_equal 0 (u_test_calls '^npm install ') 'main installs nothing when no npm global is outdated'
 assert_equal 1 (count $XDG_STATE_HOME/u/u-*.txt) 'main logs under XDG_STATE_HOME'
 
-# Started inside a project that pins its own Node and Python, u must still
-# maintain npm globals and Neovim's tools with the machine defaults.
-u_test_reset
-set -l pinned_project (harness_tmpdir)
-echo 18.20.8 >$pinned_project/.node-version
-printf '%s\n' '{"formulae":[],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
-u_test_run_main pinned-project $pinned_project
-assert_equal 0 (u_test_calls "^cwd .* $pinned_project\$") \
+u_test_load pinned-project
+assert_equal 0 (u_test_calls "^cwd .* "(string escape --style=regex -- $pinned_project)"\$") \
     'main started in a pinned project runs no runtime from that project'
-assert_equal 'mise npm nvim' "$(string match -rg "^cwd (\S+) $HOME\$" <$U_MOCK_LOG | sort -u | string join ' ')" \
+assert_equal 'mise npm nvim' "$(string match -rg "^cwd (\S+) "(string escape --style=regex -- $HOME)"\$" -- $u_test_log_lines | sort -u | string join ' ')" \
     'main runs mise, npm, and Neovim maintenance from the home directory'
 
-u_test_reset
-printf '%s\n' '{"formulae":[],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
-printf '%s\n' '{"postplan":{},"localtunnel":{}}' >"$U_MOCK_DIR/npm-outdated.json"
-u_test_run_main npm-outdated
-rm -f "$U_MOCK_DIR/npm-outdated.json"
+u_test_load npm-outdated
 assert_equal 0 $u_test_main_status 'main succeeds when npm globals are outdated'
 assert_equal 1 (u_test_calls '^npm install -g localtunnel@latest$') \
     'main upgrades outdated npm globals except the pinned postplan'
 
-u_test_reset
-set -l caveman_home (harness_tmpdir)
-mkdir -p "$caveman_home/.caveman"
-printf '#!/bin/sh\necho "caveman $*" >>"$U_MOCK_LOG"\n' >"$u_mock_bin/caveman"
-chmod +x "$u_mock_bin/caveman"
-printf '%s\n' '{"@caveman-ai/cli":{}}' >"$U_MOCK_DIR/npm-outdated.json"
-env HOME="$caveman_home" U_TEST_MODE=1 U_MOCK_DIR="$U_MOCK_DIR" U_MOCK_LOG="$U_MOCK_LOG" \
-    U_AGENT_SKILLS="$u_mock_bin/agent-skills" U_MIGRATE="$u_mock_bin/migrate" \
-    fish --no-config -c 'source "$argv[1]"; u_main $argv[2..-1]' "$repo_root/bin/u" npm >/dev/null 2>&1
-set -l caveman_sync_status $status
-rm -f "$U_MOCK_DIR/npm-outdated.json" "$u_mock_bin/caveman"
-assert_equal 0 $caveman_sync_status 'main succeeds when syncing Caveman runtime after CLI upgrade'
+u_test_load caveman-sync
+assert_equal 0 $u_test_main_status 'main succeeds when syncing Caveman runtime after CLI upgrade'
 assert_equal 1 (u_test_calls '^npm install -g @caveman-ai/cli@latest$') \
     'main upgrades outdated @caveman-ai/cli'
 assert_equal 1 (u_test_calls '^caveman setup --install$') \
     'main refreshes Caveman companion binaries when @caveman-ai/cli upgrades'
 
-u_test_reset
-printf '#!/bin/sh\necho "caveman $*" >>"$U_MOCK_LOG"\n' >"$u_mock_bin/caveman"
-chmod +x "$u_mock_bin/caveman"
-printf '%s\n' '{"localtunnel":{}}' >"$U_MOCK_DIR/npm-outdated.json"
-env HOME="$caveman_home" U_TEST_MODE=1 U_MOCK_DIR="$U_MOCK_DIR" U_MOCK_LOG="$U_MOCK_LOG" \
-    U_AGENT_SKILLS="$u_mock_bin/agent-skills" U_MIGRATE="$u_mock_bin/migrate" \
-    fish --no-config -c 'source "$argv[1]"; u_main $argv[2..-1]' "$repo_root/bin/u" npm >/dev/null 2>&1
-rm -f "$U_MOCK_DIR/npm-outdated.json" "$u_mock_bin/caveman"
+u_test_load caveman-skip
 assert_equal 0 (u_test_calls '^caveman ') \
     'main skips Caveman runtime refresh when other npm globals upgrade'
 
-u_test_reset
-printf '%s\n' '{"formulae":[],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
-touch "$U_MOCK_DIR/exit-fisher"
-u_test_run_main fisher-failure
+u_test_load fisher-failure
 assert_equal 1 $u_test_main_status 'a failed updater produces an aggregate failure'
 assert_equal 1 (u_test_output_contains 'fisher update failed') \
     'main reports the failed updater in the final details'
 
-u_test_reset
-printf '%s\n' '{"formulae":[],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
-touch "$U_MOCK_DIR/exit-mise-upgrade"
-u_test_run_main mise-failure
-rm -f "$U_MOCK_DIR/exit-mise-upgrade"
+u_test_load mise-failure
 assert_equal 1 $u_test_main_status 'a failed runtime upgrade produces an aggregate failure'
 assert_equal 1 (u_test_output_contains 'mise upgrade failed') \
     'main reports the failed runtime upgrade in the final details'
 assert_equal 1 (u_test_calls '^fisher update$') \
     'a failed runtime upgrade does not stop later maintenance'
 
-u_test_reset
-printf '%s\n' '{"formulae":[],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
-touch "$U_MOCK_DIR/exit-migrate"
-u_test_run_main migrate-failure
-rm -f "$U_MOCK_DIR/exit-migrate"
+u_test_load migrate-failure
 assert_equal 1 $u_test_main_status 'an unfinished migration produces an aggregate failure'
 assert_equal 1 (u_test_calls '^fisher update$') \
     'an unfinished migration does not stop later maintenance'
 
-u_test_reset
-printf '%s\n' '{"formulae":[],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
-touch "$U_MOCK_DIR/gum-confirm-decline"
-u_test_run_main confirm-decline
+u_test_load confirm-decline
 assert_equal 1 $u_test_main_status 'declining the initial confirmation aborts the run'
 assert_equal 0 (u_test_calls '^nvim ') \
     'declining the initial confirmation stops before maintenance'
 
-u_test_reset
-printf '%s\n' '{"formulae":[],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
-printf '6\n' >"$U_MOCK_DIR/exit-brew-outdated"
-u_test_run_main outdated-failure
+u_test_load outdated-failure
 assert_equal 6 $u_test_main_status 'outdated discovery preserves the Homebrew failure status'
 assert_equal 0 (u_test_calls '^brew upgrade ') \
     'failed outdated discovery stops before package upgrades'
 assert_equal 0 (u_test_calls '^brew doctor$') \
     'failed outdated discovery stops before Homebrew doctor'
 
-u_test_reset
-printf '%s\n' '{"formulae":[],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
-printf '4\n' >"$U_MOCK_DIR/exit-brew-doctor"
-u_test_run_main doctor-failure
+u_test_load doctor-failure
 assert_equal 1 $u_test_main_status 'Homebrew doctor failure produces an aggregate failure'
 assert_equal 1 (u_test_output_contains 'all [brew-doctor]: brew doctor failed') \
     'main surfaces a Homebrew doctor failure in final details'
 
-u_test_reset
-printf '%s\n' '{"formulae":[{"name":"jq"},{"name":"fish"}],"casks":[]}' >"$U_MOCK_DIR/outdated.json"
-u_test_run_main formula-only
+u_test_load formula-only
 assert_equal 0 $u_test_main_status 'main succeeds after a formula-only upgrade'
 assert_equal 1 (u_test_calls '^brew upgrade --formula jq fish$') \
     'main upgrades named formulae in one formula-only command'
 assert_equal 0 (u_test_calls '^brew upgrade --cask ') \
     'formula-only updates never invoke a cask upgrade'
 
-u_test_reset
-printf '%s\n' '{"formulae":[{"name":"jq"}],"casks":[{"name":"font-hack"}]}' >"$U_MOCK_DIR/outdated.json"
-u_test_write_cask_info '{"casks":['$u_cask_font_json']}'
-printf '7\n' >"$U_MOCK_DIR/exit-brew-upgrade-formula-jq"
-u_test_run_main formula-failure
+u_test_load formula-failure
 assert_equal 7 $u_test_main_status 'formula upgrade failure is fail-fast'
 assert_equal 0 (u_test_calls '^brew info --cask ') \
     'formula failure stops before cask preparation'
 assert_equal 0 (u_test_calls '^brew doctor$') \
     'formula failure stops before Homebrew doctor'
 
-u_test_reset
-printf '%s\n' '{"formulae":[],"casks":[{"name":"font-hack"}]}' >"$U_MOCK_DIR/outdated.json"
-u_test_write_cask_info '{"casks":['$u_cask_font_json']}'
-u_test_run_main non-app-cask
+u_test_load non-app-cask
 assert_equal 0 $u_test_main_status 'main upgrades a non-app cask'
 assert_equal 1 (u_test_calls '^brew upgrade --cask font-hack$') \
     'a non-app cask upgrades in its own cask-only command'
 assert_equal 0 (u_test_calls '^osascript ') \
     'a non-app cask uses no application lifecycle operations'
 
-u_test_reset
-printf '%s\n' '{"formulae":[],"casks":[{"name":"font-hack"}]}' >"$U_MOCK_DIR/outdated.json"
-u_test_write_cask_info '{"casks":['$u_cask_font_json']}'
-printf '8\n' >"$U_MOCK_DIR/exit-brew-cleanup"
-u_test_run_main cleanup-failure
+u_test_load cleanup-failure
 assert_equal 1 $u_test_main_status 'Homebrew cleanup failure produces an aggregate failure'
 assert_equal 1 (u_test_calls '^brew doctor$') \
     'main still doctors Homebrew after cleanup fails'
 assert_equal 1 (u_test_output_contains 'all [brew-cleanup]: brew cleanup --prune=all failed') \
     'main surfaces a Homebrew cleanup failure in final details'
 
-u_test_reset
-printf '%s\n' '{"formulae":[],"casks":[{"name":"cursor"},{"name":"calm"}]}' >"$U_MOCK_DIR/outdated.json"
-printf '3\n' >"$U_MOCK_DIR/exit-brew-info"
-u_test_run_main info-failure
+u_test_load info-failure
 assert_equal 1 $u_test_main_status 'a failed batched metadata call fails the run'
 assert_equal 0 (u_test_calls '^brew upgrade --cask ') \
     'no cask upgrades without trustworthy metadata'
 assert_equal 1 (u_test_output_contains 'Failed casks (2): cursor, calm') \
     'a failed metadata call fails every outdated cask'
 
-u_test_reset
-printf '%s\n' '{"formulae":[],"casks":[{"name":"bad-target"},{"name":"calm"}]}' >"$U_MOCK_DIR/outdated.json"
-u_test_write_cask_info '{"casks":['$u_cask_bad_json','$u_cask_calm_json']}'
-u_test_run_main preparation-failure
+u_test_load preparation-failure
 assert_equal 1 $u_test_main_status 'cask preparation failure produces a final failure'
 assert_equal 0 (u_test_calls '^brew upgrade --cask bad-target$') \
     'main never upgrades a cask with unreliable app metadata'
@@ -830,13 +957,7 @@ assert_equal 1 (u_test_calls '^brew upgrade --cask calm$') \
 assert_equal 1 (u_test_output_contains 'Failed casks (1): bad-target') \
     'main names a preparation failure in the failed-cask group'
 
-u_test_reset
-printf '%s\n' '{"formulae":[{"name":"jq"}],"casks":[{"name":"cursor"},{"name":"calm"}]}' >"$U_MOCK_DIR/outdated.json"
-u_test_write_cask_info '{"casks":['$u_cask_cursor_json','$u_cask_calm_json']}'
-# The queue models the running app closing when stopped; the pre-upgrade
-# recheck observes that closed state through the same queue.
-u_test_running com.todesktop.230313mzl4w4u92 111 -
-u_test_run_main eligible-casks
+u_test_load eligible-casks
 assert_equal 0 $u_test_main_status 'main upgrades eligible casks independently'
 assert_call_before '^brew upgrade --formula jq$' '^brew info --cask --json=v2 cursor calm$' \
     'main completes the formula phase before preparing casks'
@@ -852,11 +973,11 @@ assert_equal 1 (u_test_calls '^brew upgrade --cask cursor$') \
     'main upgrades the first eligible cask individually'
 assert_equal 1 (u_test_calls '^brew upgrade --cask calm$') \
     'main upgrades the later eligible cask individually'
-assert_equal 1 (u_test_calls '^open /Applications/Cursor.app$') \
+assert_equal 1 (u_test_calls '^open /Applications/Cursor\.app$') \
     'main reopens an initially running app after its cask upgrade'
-assert_call_before '^brew upgrade --cask cursor$' '^open /Applications/Cursor.app$' \
+assert_call_before '^brew upgrade --cask cursor$' '^open /Applications/Cursor\.app$' \
     'main reopens an app only after its cask attempt'
-assert_call_before '^open /Applications/Cursor.app$' '^brew upgrade --cask calm$' \
+assert_call_before '^open /Applications/Cursor\.app$' '^brew upgrade --cask calm$' \
     'main reopens one cask before attempting the next'
 assert_equal 1 (u_test_output_contains 'Cask summary: 2 upgraded, 0 skipped, 0 failed') \
     'main prints successful cask aggregate counts'
@@ -867,18 +988,13 @@ assert_equal 1 (u_test_output_contains 'Skipped casks (0): none') \
 assert_equal 1 (u_test_output_contains 'Failed casks (0): none') \
     'main reports an empty failed-cask group separately'
 
-u_test_reset
-printf '%s\n' '{"formulae":[],"casks":[{"name":"cursor"},{"name":"calm"}]}' >"$U_MOCK_DIR/outdated.json"
-u_test_write_cask_info '{"casks":['$u_cask_cursor_json','$u_cask_calm_json']}'
-printf '9\n' >"$U_MOCK_DIR/exit-brew-upgrade-cask-cursor"
-u_test_running com.todesktop.230313mzl4w4u92 111 -
-u_test_run_main cask-failure
+u_test_load cask-failure
 assert_equal 1 $u_test_main_status 'one cask failure produces final nonzero status'
 assert_equal 1 (u_test_calls '^brew upgrade --cask cursor$') \
     'main attempts the failing cask once'
 assert_equal 1 (u_test_calls '^brew upgrade --cask calm$') \
     'main continues to a later cask after one cask fails'
-assert_equal 1 (u_test_calls '^open /Applications/Cursor.app$') \
+assert_equal 1 (u_test_calls '^open /Applications/Cursor\.app$') \
     'main reopens the failed cask application'
 assert_equal 1 (u_test_calls '^brew cleanup --prune=all$') \
     'main cleans up Homebrew after a cask-level failure'
@@ -891,11 +1007,7 @@ assert_equal 1 (u_test_output_contains 'Failed casks (1): cursor') \
 assert_equal 1 (u_test_output_contains 'brew upgrade phase completed with failures') \
     'main never prints an unconditional success message after a cask failure'
 
-u_test_reset
-printf '%s\n' '{"formulae":[],"casks":[{"name":"cursor"},{"name":"font-hack"}]}' >"$U_MOCK_DIR/outdated.json"
-u_test_write_cask_info '{"casks":['$u_cask_cursor_json','$u_cask_font_json']}'
-touch "$U_MOCK_DIR/gum-running-decline"
-u_test_run_main deliberate-skip
+u_test_load deliberate-skip
 assert_equal 0 $u_test_main_status 'a deliberate lifecycle decline is not a command failure'
 assert_equal 0 (u_test_calls '^brew upgrade --cask cursor$') \
     'main does not upgrade a deliberately skipped running-app cask'
@@ -908,12 +1020,7 @@ assert_equal 1 (u_test_output_contains 'Cask summary: 1 upgraded, 1 skipped, 0 f
 assert_equal 1 (u_test_output_contains 'brew upgrade phase completed with skipped casks') \
     'main identifies a phase that completed with deliberate skips'
 
-u_test_reset
-printf '%s\n' '{"formulae":[],"casks":[{"name":"cursor"}]}' >"$U_MOCK_DIR/outdated.json"
-u_test_write_cask_info '{"casks":['$u_cask_cursor_json']}'
-u_test_running com.todesktop.230313mzl4w4u92 111
-touch "$U_MOCK_DIR/gum-force-decline"
-u_test_run_main force-decline
+u_test_load force-decline
 assert_equal 0 $u_test_main_status 'declining force termination remains a deliberate skip'
 assert_equal 0 (u_test_calls '^brew upgrade --cask cursor$') \
     'main never upgrades a cask whose force termination was declined'
@@ -924,78 +1031,51 @@ assert_equal 1 (u_test_output_contains 'Skipped casks (1): cursor') \
 assert_equal 1 (u_test_output_contains 'Failed casks (0): none') \
     'main does not misclassify a declined force termination as failed'
 
-u_test_reset
-printf '%s\n' '{"formulae":[],"casks":[{"name":"cursor"}]}' >"$U_MOCK_DIR/outdated.json"
-u_test_write_cask_info '{"casks":['$u_cask_cursor_json']}'
-u_test_running com.todesktop.230313mzl4w4u92 111
-u_test_run_main force-failure
+u_test_load force-failure
 assert_equal 1 $u_test_main_status 'an unsuccessful approved force termination fails the run'
 assert_equal 0 (u_test_calls '^brew upgrade --cask cursor$') \
     'main never upgrades a cask whose application could not be stopped'
 assert_equal 1 (u_test_output_contains 'Failed casks (1): cursor') \
     'main classifies an unsuccessful force termination as failed'
 
-u_test_reset
-printf '%s\n' '{"formulae":[],"casks":[{"name":"cursor"}]}' >"$U_MOCK_DIR/outdated.json"
-u_test_write_cask_info '{"casks":['$u_cask_cursor_json']}'
-# Running at prepare, closed after one poll, but a new instance appears
-# before the upgrade.
-u_test_running com.todesktop.230313mzl4w4u92 111 - 222
-u_test_run_main recheck-appears
+u_test_load recheck-appears
 assert_equal 0 $u_test_main_status 'an instance appearing before upgrade is a deliberate skip'
 assert_equal 0 (u_test_calls '^brew upgrade --cask cursor$') \
     'main never upgrades under an application instance that appeared'
-assert_equal 1 (u_test_calls '^open /Applications/Cursor.app$') \
+assert_equal 1 (u_test_calls '^open /Applications/Cursor\.app$') \
     'main reopens the app it closed when the recheck skips'
 assert_equal 1 (u_test_output_contains 'an application instance appeared before upgrade') \
     'main names the recheck skip reason'
 assert_equal 1 (u_test_output_contains 'Skipped casks (1): cursor') \
     'main classifies a recheck skip as skipped'
 
-u_test_reset
-printf '%s\n' '{"formulae":[],"casks":[{"name":"cursor"}]}' >"$U_MOCK_DIR/outdated.json"
-u_test_write_cask_info '{"casks":['$u_cask_cursor_json']}'
-u_test_running com.todesktop.230313mzl4w4u92 111 -
-touch "$U_MOCK_DIR/open-always-fail"
-u_test_run_main reopen-failure
+u_test_load reopen-failure
 assert_equal 1 $u_test_main_status 'a failed reopen produces final nonzero status'
 assert_equal 1 (u_test_calls '^brew upgrade --cask cursor$') \
     'the upgrade itself still ran before the failed reopen'
-assert_equal 3 (u_test_calls '^open /Applications/Cursor.app$') \
+assert_equal 3 (u_test_calls '^open /Applications/Cursor\.app$') \
     'the per-cask reopen, final sweep, and exit handler each retry the open'
 assert_equal 1 (u_test_output_contains 'unable to reopen /Applications/Cursor.app') \
     'main surfaces the reopen failure in final details'
 
-u_test_reset
-printf '%s\n' '{"formulae":[],"casks":[{"name":"calm"}]}' >"$U_MOCK_DIR/outdated.json"
-u_test_write_cask_info '{"casks":['$u_cask_calm_json']}'
-printf '1\n' >"$U_MOCK_DIR/exit-tee"
-u_test_run_main tee-failure
+u_test_load tee-failure
 assert_equal 0 $u_test_main_status 'a tee failure does not replace successful brew pipeline status'
 assert_equal 1 (u_test_output_contains 'Cask summary: 1 upgraded, 0 skipped, 0 failed') \
     'main counts the cask upgrade from brew status rather than tee status'
 
-# An interrupted run stops and still reopens the applications it closed.
 for case in INT:130 TERM:143
     set -l signal (string split : -- $case)[1]
     set -l expected_status (string split : -- $case)[2]
-    u_test_reset
-    printf '%s\n' '{"formulae":[],"casks":[{"name":"cursor"},{"name":"calm"}]}' >"$U_MOCK_DIR/outdated.json"
-    u_test_write_cask_info '{"casks":['$u_cask_cursor_json','$u_cask_calm_json']}'
-    u_test_running com.todesktop.230313mzl4w4u92 111 -
-    echo $signal >"$U_MOCK_DIR/signal-brew-upgrade-cask-cursor"
-    u_test_run_main interrupted-$signal
+    u_test_load interrupted-$signal
     assert_equal $expected_status $u_test_main_status \
         "SIG$signal during a cask upgrade is reported as an interruption, not success"
-    assert_equal 1 (u_test_calls '^open /Applications/Cursor.app$') \
+    assert_equal 1 (u_test_calls '^open /Applications/Cursor\.app$') \
         "SIG$signal during a cask upgrade reopens the application it closed"
     assert_equal 0 (u_test_calls '^brew upgrade --cask calm$') \
         "SIG$signal stops the run before the next cask"
 end
 
-# Named sections run alone; an unknown name stops before any work.
-u_test_reset
-u_test_run_main sections-selected $PWD mas fisher
+u_test_load sections-selected
 assert_equal 0 $u_test_main_status 'a run limited to named sections succeeds'
 assert_equal 1 (u_test_calls '^sudo mas upgrade$') 'a named section runs'
 assert_equal 1 (u_test_calls '^fisher update$') 'every named section runs'
@@ -1003,8 +1083,7 @@ assert_equal 0 (u_test_calls '^brew ') 'an unnamed section is skipped'
 assert_equal 0 (u_test_calls '^nvim ') 'an unnamed section before the named ones is skipped'
 assert_equal 0 (u_test_calls '^npm ') 'an unnamed step section is skipped'
 
-u_test_reset
-u_test_run_main sections-unknown $PWD brw
+u_test_load sections-unknown
 assert_equal 2 $u_test_main_status 'an unknown section name is rejected'
 assert_equal 0 (u_test_calls '^nvim ') 'an unknown section name stops before any work'
 
