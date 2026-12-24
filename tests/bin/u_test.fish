@@ -363,158 +363,183 @@ set -gx XDG_STATE_HOME "$u_mock_root/state"
 mkdir -p "$U_MOCK_DIR" "$u_mock_bin" "$XDG_CONFIG_HOME"
 touch "$U_MOCK_LOG"
 
-# Write an executable PATH mock. Every mock first logs its invocation to
-# U_MOCK_LOG so assertions can pin call shapes and order.
+# Write an executable POSIX sh PATH mock. Every mock first logs its invocation
+# to U_MOCK_LOG so assertions can pin call shapes and order. Using /bin/sh
+# avoids spawning a full Fish interpreter on each of the hundreds of mock calls.
 function u_test_mock --argument-names name body
-    printf '#!/usr/bin/env -S fish --no-config\necho "%s $argv" >>"$U_MOCK_LOG"\n%s\n' $name $body >"$u_mock_bin/$name"
+    printf '#!/bin/sh\necho "%s $*" >>"$U_MOCK_LOG"\n%s\n' $name $body >"$u_mock_bin/$name"
     chmod +x "$u_mock_bin/$name"
 end
 
 # The mocks pin the whole invocation shape, so a production change that drops
 # --json=v2 or -l JavaScript fails here instead of only in a real run.
-u_test_mock brew 'if test "$argv[1]" = info; and test "$argv[2]" = --cask; and test "$argv[3]" = --json=v2; and test (count $argv) -ge 4
-    if test -e "$U_MOCK_DIR/exit-brew-info"
-        exit (string trim <"$U_MOCK_DIR/exit-brew-info")
-    end
+u_test_mock brew 'if [ "$1" = info ] && [ "$2" = --cask ] && [ "$3" = --json=v2 ] && [ $# -ge 4 ]; then
+    if [ -e "$U_MOCK_DIR/exit-brew-info" ]; then
+        read -r code <"$U_MOCK_DIR/exit-brew-info"
+        exit "$code"
+    fi
     cat "$U_MOCK_DIR/cask-info.json"
     exit 0
-end
-if test "$argv[1]" = outdated; and test "$argv[2]" = --json=v2
+fi
+if [ "$1" = outdated ] && [ "$2" = --json=v2 ]; then
     cat "$U_MOCK_DIR/outdated.json"
-    if test -e "$U_MOCK_DIR/exit-brew-outdated"
-        exit (string trim <"$U_MOCK_DIR/exit-brew-outdated")
-    end
+    if [ -e "$U_MOCK_DIR/exit-brew-outdated" ]; then
+        read -r code <"$U_MOCK_DIR/exit-brew-outdated"
+        exit "$code"
+    fi
     exit 0
-end
-if test "$argv[1]" = upgrade; and contains -- "$argv[2]" --formula --cask
-    printf "upgrading %s\n" (string join " " -- $argv[2..-1])
-    set -l kind formula
-    if test "$argv[2]" = --cask
-        set kind cask
-    end
+fi
+if [ "$1" = upgrade ] && { [ "$2" = --formula ] || [ "$2" = --cask ]; }; then
+    kind=formula
+    [ "$2" = --cask ] && kind=cask
+    shift
+    printf "upgrading %s\n" "$*"
+    shift
+    joined=""
+    for arg in "$@"; do
+        joined="${joined:+$joined+}$arg"
+    done
     # A signal fixture interrupts u itself mid-upgrade, as Ctrl-C or a
     # closing terminal would.
-    set -l signal_fixture "$U_MOCK_DIR/signal-brew-upgrade-$kind-"(string join + $argv[3..-1])
-    if test -e "$signal_fixture"
-        kill -s (string trim <"$signal_fixture") (ps -o ppid= -p $fish_pid | string trim)
-    end
-    set -l exit_fixture "$U_MOCK_DIR/exit-brew-upgrade-$kind-"(string join + $argv[3..-1])
-    if test -e "$exit_fixture"
-        exit (string trim <"$exit_fixture")
-    end
+    signal_fixture="$U_MOCK_DIR/signal-brew-upgrade-$kind-$joined"
+    if [ -e "$signal_fixture" ]; then
+        read -r sig <"$signal_fixture"
+        kill -s "$sig" "$PPID"
+    fi
+    exit_fixture="$U_MOCK_DIR/exit-brew-upgrade-$kind-$joined"
+    if [ -e "$exit_fixture" ]; then
+        read -r code <"$exit_fixture"
+        exit "$code"
+    fi
     exit 0
-end
-if contains -- "$argv[1]" update cleanup doctor
-    if test -e "$U_MOCK_DIR/exit-brew-$argv[1]"
-        exit (string trim <"$U_MOCK_DIR/exit-brew-$argv[1]")
-    end
+fi
+case "$1" in
+update|cleanup|doctor)
+    if [ -e "$U_MOCK_DIR/exit-brew-$1" ]; then
+        read -r code <"$U_MOCK_DIR/exit-brew-$1"
+        exit "$code"
+    fi
     exit 0
-end
-echo "brew mock: unexpected invocation: $argv" >>"$U_MOCK_LOG"
+    ;;
+esac
+echo "brew mock: unexpected invocation: $*" >>"$U_MOCK_LOG"
 exit 64'
 
 # The running queue for a bundle models liveness over time: inspect peeks at
 # the head, each running reconciliation consumes one entry, and the last entry
 # persists. A dash or empty entry means no instance is running. A bundle
 # without a queue serves its inspect fixture verbatim.
-u_test_mock osascript 'if test "$argv[1]" != -l; or test "$argv[2]" != JavaScript; or not string match -q -- "*/u-cask-lifecycle.js" "$argv[3]"
-    echo "osascript mock: unexpected invocation: $argv" >>"$U_MOCK_LOG"
+u_test_mock osascript 'case "$3" in
+*/u-cask-lifecycle.js) ;;
+*)
+    echo "osascript mock: unexpected invocation: $*" >>"$U_MOCK_LOG"
     exit 64
-end
-set -l command "$argv[4]"
-if test "$command" = inspect
-    set -l fixture "$U_MOCK_DIR/inspect"(string replace -a / _ -- "$argv[5]")".json"
-    if not test -e "$fixture"
-        echo "osascript mock: no fixture for $argv[5]" >>"$U_MOCK_LOG"
+    ;;
+esac
+if [ "$1" != -l ] || [ "$2" != JavaScript ]; then
+    echo "osascript mock: unexpected invocation: $*" >>"$U_MOCK_LOG"
+    exit 64
+fi
+cmd="$4"
+if [ "$cmd" = inspect ]; then
+    key=$(printf "%s" "$5" | tr / _)
+    fixture="$U_MOCK_DIR/inspect$key.json"
+    if [ ! -e "$fixture" ]; then
+        echo "osascript mock: no fixture for $5" >>"$U_MOCK_LOG"
         exit 66
-    end
-    set -l queue "$U_MOCK_DIR/running-"(string replace -a / _ -- (jq -r .bundleId <"$fixture"))
-    if not test -e "$queue"
+    fi
+    bundle_id=$(jq -r .bundleId <"$fixture")
+    queue="$U_MOCK_DIR/running-$(printf "%s" "$bundle_id" | tr / _)"
+    if [ ! -e "$queue" ]; then
         cat "$fixture"
         exit 0
-    end
-    set -l lines (cat "$queue")
-    set -l pids "[]"
-    if test (count $lines) -gt 0; and test "$lines[1]" != -; and test -n "$lines[1]"
-        set pids "[$lines[1]]"
-    end
+    fi
+    head=""
+    IFS= read -r head <"$queue" || true
+    pids="[]"
+    if [ -n "$head" ] && [ "$head" != - ]; then
+        pids="[$head]"
+    fi
     jq --argjson pids "$pids" ".pids = \$pids" <"$fixture"
     exit 0
-end
-if contains -- "$command" running terminate force-terminate
-    set -l bundle_key (string replace -a / _ -- "$argv[5]")
-    set -l pids
-    if test "$command" = running
-        set -l queue "$U_MOCK_DIR/running-$bundle_key"
-        if test -e "$queue"
-            set -l lines (cat "$queue")
-            if test (count $lines) -gt 0; and test "$lines[1]" != -; and test -n "$lines[1]"
-                set pids (string split , -- "$lines[1]")
-            end
-            if test (count $lines) -gt 1
-                printf "%s\n" $lines[2..-1] >"$queue"
-            end
-        end
-    end
-    printf "{\"bundleId\":\"%s\",\"pids\":[%s]}\n" "$argv[5]" (string join , $pids)
+fi
+case "$cmd" in
+running|terminate|force-terminate)
+    bundle_key=$(printf "%s" "$5" | tr / _)
+    pids=""
+    if [ "$cmd" = running ]; then
+        queue="$U_MOCK_DIR/running-$bundle_key"
+        if [ -e "$queue" ]; then
+            head=""
+            IFS= read -r head <"$queue" || true
+            if [ -n "$head" ] && [ "$head" != - ]; then
+                pids="$head"
+            fi
+            tail_lines=$(sed 1d "$queue")
+            if [ -n "$tail_lines" ]; then
+                printf "%s\n" "$tail_lines" >"$queue"
+            fi
+        fi
+    fi
+    printf "{\"bundleId\":\"%s\",\"pids\":[%s]}\n" "$5" "$pids"
     exit 0
-end
-echo "osascript mock: unexpected invocation: $argv" >>"$U_MOCK_LOG"
+    ;;
+esac
+echo "osascript mock: unexpected invocation: $*" >>"$U_MOCK_LOG"
 exit 64'
 
-u_test_mock gum 'if test "$argv[1]" = confirm
-    if string match -q -- "*Force quit*" "$argv[2..-1]"; and test -e "$U_MOCK_DIR/gum-force-decline"
-        exit 1
-    end
-    if string match -q -- "*Close these applications*" "$argv[2..-1]"; and test -e "$U_MOCK_DIR/gum-running-decline"
-        exit 1
-    end
-    if test -e "$U_MOCK_DIR/gum-confirm-decline"
-        exit 1
-    end
-end
-if test "$argv[1]" = spin
-    set -l separator (contains -i -- -- $argv)
-    if test -n "$separator"
-        set -l command_start (math $separator + 1)
-        command $argv[$command_start..-1]
-        exit $status
-    end
-end
+u_test_mock gum 'if [ "$1" = confirm ]; then
+    shift
+    case "$*" in
+    *"Force quit"*) [ -e "$U_MOCK_DIR/gum-force-decline" ] && exit 1 ;;
+    *"Close these applications"*) [ -e "$U_MOCK_DIR/gum-running-decline" ] && exit 1 ;;
+    esac
+    [ -e "$U_MOCK_DIR/gum-confirm-decline" ] && exit 1
+    exit 0
+fi
+if [ "$1" = spin ]; then
+    shift
+    while [ $# -gt 0 ]; do
+        if [ "$1" = -- ]; then
+            shift
+            exec "$@"
+        fi
+        shift
+    done
+fi
 exit 0'
 
 u_test_mock nvim 'echo "cwd nvim $PWD" >>"$U_MOCK_LOG"'
 u_test_mock bat 'exit 0'
 u_test_mock sleep 'exit 0'
 u_test_mock mas 'exit 0'
-u_test_mock sudo 'exec $argv'
+u_test_mock sudo 'exec "$@"'
 u_test_mock mise 'echo "cwd mise $PWD" >>"$U_MOCK_LOG"
-test -e "$U_MOCK_DIR/exit-mise-$argv[1]"; and exit 1
+[ -e "$U_MOCK_DIR/exit-mise-$1" ] && exit 1
 exit 0'
 u_test_mock rustup 'exit 0'
 u_test_mock agent-skills 'exit 0'
-u_test_mock fisher 'test -e "$U_MOCK_DIR/exit-fisher"; and exit 1; exit 0'
-u_test_mock migrate 'test -e "$U_MOCK_DIR/exit-migrate"; and exit 1; exit 0'
+u_test_mock fisher '[ -e "$U_MOCK_DIR/exit-fisher" ] && exit 1; exit 0'
+u_test_mock migrate '[ -e "$U_MOCK_DIR/exit-migrate" ] && exit 1; exit 0'
 u_test_mock npm 'echo "cwd npm $PWD" >>"$U_MOCK_LOG"
-if test "$argv[1]" = outdated
-    if test -e "$U_MOCK_DIR/npm-outdated.json"
+if [ "$1" = outdated ]; then
+    if [ -e "$U_MOCK_DIR/npm-outdated.json" ]; then
         cat "$U_MOCK_DIR/npm-outdated.json"
         exit 1
-    end
+    fi
     echo "{}"
-end
+fi
 exit 0'
 
-u_test_mock tee '/usr/bin/tee $argv
-set -l tee_status $status
-if test -e "$U_MOCK_DIR/exit-tee"
-    exit (string trim <"$U_MOCK_DIR/exit-tee")
-end
-exit $tee_status'
+u_test_mock tee '/usr/bin/tee "$@"
+tee_status=$?
+if [ -e "$U_MOCK_DIR/exit-tee" ]; then
+    read -r code <"$U_MOCK_DIR/exit-tee"
+    exit "$code"
+fi
+exit "$tee_status"'
 
-u_test_mock open 'if test -e "$U_MOCK_DIR/open-always-fail"
-    exit 1
-end
+u_test_mock open '[ -e "$U_MOCK_DIR/open-always-fail" ] && exit 1
 exit 0'
 
 set -gx PATH "$u_mock_bin" $PATH
@@ -538,9 +563,10 @@ function u_test_running --argument-names bundle_id
 end
 
 function u_test_reset
-    for fixture in (command find "$U_MOCK_DIR" -maxdepth 1 -type f \( -name 'running-*' -o -name 'exit-*' -o -name 'signal-*' -o -name 'gum-*' -o -name 'open-*' -o -name 'outdated.json' -o -name 'cask-info.json' \))
-        rm -f "$fixture"
-    end
+    set -l fixtures "$U_MOCK_DIR"/running-* "$U_MOCK_DIR"/exit-* "$U_MOCK_DIR"/signal-* \
+        "$U_MOCK_DIR"/gum-* "$U_MOCK_DIR"/open-* "$U_MOCK_DIR"/outdated.json \
+        "$U_MOCK_DIR"/cask-info.json
+    test (count $fixtures) -gt 0; and rm -f -- $fixtures
     printf '' >"$U_MOCK_LOG"
 end
 
