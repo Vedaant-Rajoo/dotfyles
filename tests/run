@@ -7,14 +7,42 @@ set -l fish_bin (status fish-path)
 set -l suites $argv
 test (count $suites) -gt 0; or set suites (path sort $root/tests/**_test.fish)
 
+set -l jobs 4
+if set -q TESTS_JOBS; and string match -qr '^[1-9][0-9]*$' -- $TESTS_JOBS
+    set jobs $TESTS_JOBS
+end
+
+set -l tmpdir (mktemp -d)
+function _tests_run_cleanup --on-event fish_exit --inherit-variable tmpdir
+    rm -rf -- $tmpdir
+end
+
+for i in (seq (count $suites))
+    while test (count (jobs -p)) -ge $jobs
+        wait -n
+    end
+    set -l suite $suites[$i]
+    set -l out_file $tmpdir/$i.out
+    set -l rc_file $tmpdir/$i.rc
+    $fish_bin --no-config -c '$argv[1] $argv[2] </dev/null >$argv[3] 2>&1; printf "%d\n" $status >$argv[4]' \
+        $fish_bin $suite $out_file $rc_file &
+end
+wait
+
 set -l failed 0
-for suite in $suites
-    set -l output ($fish_bin $suite </dev/null 2>&1)
-    set -l suite_status $status
-    printf '%-50s %s\n' (string replace "$root/" '' -- (path resolve $suite)) "$output[-1]"
-    if test $suite_status -ne 0
+for i in (seq (count $suites))
+    set -l suite $suites[$i]
+    set -l output (cat $tmpdir/$i.out 2>/dev/null)
+    set -l suite_status (cat $tmpdir/$i.rc 2>/dev/null; or echo 1)
+    set -l summary ''
+    test (count $output) -gt 0; and set summary $output[-1]
+    printf '%-50s %s\n' (string replace "$root/" '' -- (path resolve $suite)) "$summary"
+    if test "$suite_status" -ne 0
         set failed (math $failed + 1)
-        printf '    %s\n' (string match -r '^(?:not ok|FAIL) .*' -- $output)
+        set -l details (string match -r '^(?:not ok|FAIL) .*' -- $output)
+        if test (count $details) -gt 0
+            printf '    %s\n' $details
+        end
     end
 end
 
