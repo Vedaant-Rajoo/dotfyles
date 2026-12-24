@@ -7,14 +7,51 @@ set -l fish_bin (status fish-path)
 set -l suites $argv
 test (count $suites) -gt 0; or set suites (path sort $root/tests/**_test.fish)
 
-set -l failed 0
+set -g _tests_run_tmpdir (mktemp -d)
+set -g _tests_run_pids
+function _tests_run_cleanup --on-event fish_exit
+    rm -rf -- $_tests_run_tmpdir
+end
+function _tests_run_sigint --on-signal SIGINT
+    test (count $_tests_run_pids) -gt 0; and kill $_tests_run_pids 2>/dev/null
+    rm -rf -- $_tests_run_tmpdir
+    functions -e _tests_run_sigint
+    kill -s INT $fish_pid
+end
+function _tests_run_sigterm --on-signal SIGTERM
+    test (count $_tests_run_pids) -gt 0; and kill $_tests_run_pids 2>/dev/null
+    rm -rf -- $_tests_run_tmpdir
+    functions -e _tests_run_sigterm
+    kill -s TERM $fish_pid
+end
+
+# Suites isolate HOME, XDG_*, and tmpdirs, so running them concurrently cuts
+# wall time without sharing state; results still print in sorted order below.
+set -l idx 0
 for suite in $suites
-    set -l output ($fish_bin $suite </dev/null 2>&1)
-    set -l suite_status $status
+    set idx (math $idx + 1)
+    set -l out_file "$_tests_run_tmpdir/$idx.out"
+    set -l status_file "$_tests_run_tmpdir/$idx.status"
+    /bin/sh -c '"$1" "$2" </dev/null >"$3" 2>&1; printf "%s\n" "$?" >"$4"' _ \
+        $fish_bin $suite $out_file $status_file &
+    set -ga _tests_run_pids $last_pid
+end
+wait $_tests_run_pids
+
+set -l failed 0
+set idx 0
+for suite in $suites
+    set idx (math $idx + 1)
+    set -l output (cat "$_tests_run_tmpdir/$idx.out")
+    set -l suite_status (cat "$_tests_run_tmpdir/$idx.status" 2>/dev/null)
+    test -n "$suite_status"; or set suite_status 1
     printf '%-50s %s\n' (string replace "$root/" '' -- (path resolve $suite)) "$output[-1]"
     if test $suite_status -ne 0
         set failed (math $failed + 1)
-        printf '    %s\n' (string match -r '^(?:not ok|FAIL) .*' -- $output)
+        set -l fail_lines (string match -r '^(?:not ok|FAIL) .*' -- $output)
+        if test (count $fail_lines) -gt 0
+            printf '    %s\n' $fail_lines
+        end
     end
 end
 
