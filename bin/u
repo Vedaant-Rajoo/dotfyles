@@ -78,6 +78,11 @@ function u_npm_upgrade --argument-names log_file
         return 0
     end
     u_run_step "$log_file" npm "📦 npm globals" npm install -g $names@latest
+    or return 1
+    if contains -- @caveman-ai/cli $names; and command -q caveman; and test -d "$HOME/.caveman"
+        u_run_step "$log_file" npm "🪨 caveman runtime" caveman setup --install
+        or return 1
+    end
 end
 
 function u_record_failure --argument-names category subject detail
