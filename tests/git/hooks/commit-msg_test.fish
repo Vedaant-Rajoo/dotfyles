@@ -7,7 +7,10 @@ source $repo_root/tests/lib/harness.fish
 
 set -g hook $repo_root/git/hooks/commit-msg
 set -g rules $repo_root/git/commit-style.md
-set -g msgfile (harness_tmpdir)/msg
+set -g check_root (harness_tmpdir)
+set -g check_id 0
+set -g check_pids
+set -g check_meta
 # Hooks run inside git; a caller's git environment must not leak into fixtures.
 set -e GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 
@@ -29,15 +32,32 @@ fixture_git $fixture commit -q --no-verify -m init
 # The hook allows by exiting 0 and denies by exiting 1 with the reason on
 # stderr. Any other exit code is surfaced verbatim so a crash fails the
 # comparison loudly instead of counting as either verdict. Each message
-# argument becomes one line of the message file; the hook runs in $PWD.
+# argument becomes one line of a unique message file so independent hook calls
+# run concurrently; flush_checks waits and records assertions in order.
 function check --argument-names expected description
-    printf '%s\n' $argv[3..-1] >$msgfile
-    $hook $msgfile 2>/dev/null
-    set -l code $status
-    set -l actual unexpected:$code
-    test $code -eq 0; and set actual allow
-    test $code -eq 1; and set actual deny
-    assert_equal $expected $actual $description
+    set -g check_id (math $check_id + 1)
+    set -l id $check_id
+    set -l file "$check_root/$id.msg"
+    set -l st_file "$check_root/$id.status"
+    printf '%s\n' $argv[3..-1] >$file
+    /bin/sh -c 'cd "$1" && "$2" "$3" 2>/dev/null; printf "%s\n" "$?" >"$4"' _ \
+        "$PWD" "$hook" "$file" "$st_file" </dev/null &
+    set -ga check_pids $last_pid
+    set -ga check_meta "$id"\t"$expected"\t"$description"
+end
+
+function flush_checks
+    test (count $check_pids) -gt 0; and wait $check_pids
+    for entry in $check_meta
+        set -l parts (string split \t -- $entry)
+        set -l code (cat "$check_root/$parts[1].status" 2>/dev/null)
+        set -l actual unexpected:$code
+        test "$code" = 0; and set actual allow
+        test "$code" = 1; and set actual deny
+        assert_equal $parts[2] $actual $parts[3]
+    end
+    set -g check_pids
+    set -g check_meta
 end
 
 cd $fixture
@@ -53,8 +73,9 @@ check allow "a file scope drops its case and extension" 'brewfile: add the zed c
 check allow "a dotfile scope drops its dot" 'gitignore: ignore zed prompts'
 check allow "a directory named like a type is a scope" 'docs: fix setup typos'
 check deny "a conventional type and scope are denied" 'feat(fish): add tmux sessionizer keybind'
-printf '%s\n' 'feat(fish): Added keybind' >$msgfile
-string match -q '*not imperative*' -- ($hook $msgfile 2>&1)
+set -l conv_msg "$check_root/conv.msg"
+printf '%s\n' 'feat(fish): Added keybind' >$conv_msg
+string match -q '*not imperative*' -- ($hook $conv_msg 2>&1)
 and harness_pass "a conventional subject also reports its description problems"
 or harness_fail "a conventional subject also reports its description problems"
 check deny "a bare conventional type is denied" 'chore: prune gitignore entries'
@@ -114,6 +135,7 @@ check allow "a git revert subject with its body passes through" 'Revert "feat(x)
 
 # --- index edge cases ---------------------------------------------------
 
+flush_checks
 fixture_git $fixture rm -rq zed
 check allow "a directory this commit deletes is still a scope" 'zed: remove settings'
 
@@ -141,6 +163,7 @@ end
 for example in $bad
     check deny "commit-style.md bad example fails: $example" $example
 end
+flush_checks
 
 # --- opt-in through a config hook ---------------------------------------
 # The steps docs/setup.md gives for other repositories, run for real.
