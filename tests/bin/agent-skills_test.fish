@@ -183,6 +183,19 @@ test -d $HOME/.gemini/config/skills/ephemeral
 assert_equal 1 $status 'a removed managed skill is cleaned up from Antigravity'
 assert_equal 'unmanaged' (cat $HOME/.gemini/config/skills/mine/SKILL.md) 'unmanaged skills survive managed cleanup'
 
+# Re-syncing an unchanged managed skill skips rewriting it, while a same-length
+# edit still triggers a refresh.
+set -l marker_inode (stat -f '%i' $HOME/.gemini/config/skills/tdd/.agent-skills-managed)
+agent_skills_link_antigravity
+assert_equal 0 $status 'no-op Antigravity re-sync succeeds'
+assert_equal $marker_inode (stat -f '%i' $HOME/.gemini/config/skills/tdd/.agent-skills-managed) \
+    'unchanged managed skills are skipped without rewriting'
+printf 'tdd v3\n' >$HOME/.agents/skills/tdd/SKILL.md
+agent_skills_link_antigravity
+assert_equal 0 $status 'same-length edit re-sync succeeds'
+assert_equal 'tdd v3' (cat $HOME/.gemini/config/skills/tdd/SKILL.md) \
+    'same-length rapid edit still updates Antigravity copy'
+
 # Unmanaged files and conflicting symlinks are never overwritten.
 add_skill clash
 mkdir -p $HOME/.gemini/config/skills/clash
