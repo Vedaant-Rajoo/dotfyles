@@ -10,15 +10,6 @@
             "timeout": 5
           }
         ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "'/Users/newedia/.caveman/bin/caveman-proxy' native-hook claude --adapter '/Users/newedia/.node_modules/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/Users/newedia/.local/share/mise/installs/node/24/bin/node'",
-            "timeout": 30
-          }
-        ]
       }
     ],
     "PreToolUse": [
@@ -28,103 +19,6 @@
           {
             "type": "command",
             "command": "rtk hook claude"
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "'/Users/newedia/.caveman/bin/caveman-proxy' native-hook claude --adapter '/Users/newedia/.node_modules/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/Users/newedia/.local/share/mise/installs/node/24/bin/node'",
-            "timeout": 30
-          }
-        ]
-      }
-    ],
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "'/Users/newedia/.caveman/bin/caveman-proxy' native-hook claude --adapter '/Users/newedia/.node_modules/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/Users/newedia/.local/share/mise/installs/node/24/bin/node'",
-            "timeout": 30
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "'/Users/newedia/.caveman/bin/caveman-proxy' native-hook claude --adapter '/Users/newedia/.node_modules/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/Users/newedia/.local/share/mise/installs/node/24/bin/node'",
-            "timeout": 30
-          }
-        ]
-      }
-    ],
-    "PostToolUseFailure": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "'/Users/newedia/.caveman/bin/caveman-proxy' native-hook claude --adapter '/Users/newedia/.node_modules/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/Users/newedia/.local/share/mise/installs/node/24/bin/node'",
-            "timeout": 30
-          }
-        ]
-      }
-    ],
-    "PreCompact": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "'/Users/newedia/.caveman/bin/caveman-proxy' native-hook claude --adapter '/Users/newedia/.node_modules/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/Users/newedia/.local/share/mise/installs/node/24/bin/node'",
-            "timeout": 30
-          }
-        ]
-      }
-    ],
-    "SubagentStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "'/Users/newedia/.caveman/bin/caveman-proxy' native-hook claude --adapter '/Users/newedia/.node_modules/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/Users/newedia/.local/share/mise/installs/node/24/bin/node'",
-            "timeout": 30
-          }
-        ]
-      }
-    ],
-    "SubagentStop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "'/Users/newedia/.caveman/bin/caveman-proxy' native-hook claude --adapter '/Users/newedia/.node_modules/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/Users/newedia/.local/share/mise/installs/node/24/bin/node'",
-            "timeout": 30
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "'/Users/newedia/.caveman/bin/caveman-proxy' native-hook claude --adapter '/Users/newedia/.node_modules/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/Users/newedia/.local/share/mise/installs/node/24/bin/node'",
-            "timeout": 30
-          }
-        ]
-      }
-    ],
-    "SessionEnd": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "'/Users/newedia/.caveman/bin/caveman-proxy' native-hook claude --adapter '/Users/newedia/.node_modules/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/Users/newedia/.local/share/mise/installs/node/24/bin/node'",
-            "timeout": 30
           }
         ]
       }

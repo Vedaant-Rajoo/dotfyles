@@ -107,7 +107,7 @@ while the harness keeps its own provider login. Configure the native integration
 from Bash or Zsh after bootstrap:
 
 ```bash
-caveman setup --yes --only input,output --agents claude,codex
+caveman setup --yes --only input,output --agents codex
 caveman tools config set think.shrink false
 ```
 
@@ -118,7 +118,8 @@ machine-specific paths. Its binaries, config, journals, request history, and
 recovery data stay under `~/.caveman/`, outside Git.
 
 Codex uses the proxy at `127.0.0.1:8787` with its native subscription login.
-Claude Code keeps Anthropic's default endpoint and subscription login.
+Claude Code keeps Anthropic's default endpoint and subscription login without
+Caveman proxy hooks (pass `--agents claude` only if re-enabling proxy routing).
 OpenCode's OpenAI, Anthropic, and OpenCode Go provider entries point
 there too; its default free provider goes directly to OpenCode. Provider and
 model choice remain with each harness. Antigravity stays on Google's native
