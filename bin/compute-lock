@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# compute-lock — serialize heavy local workloads (simulators, browser suites,
+# full builds) across concurrent agent sessions using an OS file lock.
+#
+# Uses macOS lockf -k (or Linux flock), so the kernel releases the lock even if
+# the holder crashes or receives SIGKILL.
+
+set -euo pipefail
+
+WAIT_SEC="${COMPUTE_LOCK_WAIT:-600}"
+CHECK_ONLY=0
+LOCK_DIR="${COMPUTE_LOCK_DIR:-${TMPDIR:-/tmp}}"
+
+usage() {
+	cat <<'EOF'
+usage: compute-lock [--wait <seconds>] [--check] <slot> [--] <command...>
+
+  --wait <seconds>  Maximum wait before failing with exit 75 (default: 600).
+                    Use 0 to fail immediately when busy.
+  --check           Probe <slot> without waiting; exit 0 if free, 75 if held.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+	--wait)
+		[[ $# -ge 2 ]] || { usage >&2; exit 64; }
+		WAIT_SEC="$2"
+		shift 2
+		;;
+	--check)
+		CHECK_ONLY=1
+		shift
+		;;
+	-h | --help)
+		usage
+		exit 0
+		;;
+	--)
+		shift
+		break
+		;;
+	-*)
+		printf 'compute-lock: unknown option: %s\n' "$1" >&2
+		usage >&2
+		exit 64
+		;;
+	*)
+		break
+		;;
+	esac
+done
+
+[[ "$WAIT_SEC" =~ ^[0-9]+$ ]] || {
+	printf 'compute-lock: --wait must be a non-negative integer, got: %s\n' "$WAIT_SEC" >&2
+	exit 64
+}
+
+[[ $# -ge 1 ]] || { usage >&2; exit 64; }
+SLOT="$1"
+shift
+
+if [[ ! "$SLOT" =~ ^[a-zA-Z0-9._-]+$ || "$SLOT" == "." || "$SLOT" == ".." ]]; then
+	printf 'compute-lock: invalid slot name: %s\n' "$SLOT" >&2
+	exit 64
+fi
+
+if [[ "${1:-}" == "--" ]]; then
+	shift
+fi
+
+mkdir -p "$LOCK_DIR"
+LOCK_FILE="${LOCK_DIR%/}/dotfyles-compute-${SLOT}.lock"
+
+if [[ "$CHECK_ONLY" -eq 1 ]]; then
+	[[ $# -eq 0 ]] || { usage >&2; exit 64; }
+	if command -v lockf >/dev/null 2>&1; then
+		exec lockf -k -s -t 0 "$LOCK_FILE" /usr/bin/true
+	elif command -v flock >/dev/null 2>&1; then
+		exec flock -n -E 75 "$LOCK_FILE" true
+	else
+		printf 'compute-lock: neither lockf nor flock is available\n' >&2
+		exit 69
+	fi
+fi
+
+[[ $# -ge 1 ]] || { usage >&2; exit 64; }
+
+if command -v lockf >/dev/null 2>&1; then
+	exec lockf -k -t "$WAIT_SEC" "$LOCK_FILE" "$@"
+elif command -v flock >/dev/null 2>&1; then
+	exec flock -w "$WAIT_SEC" -E 75 "$LOCK_FILE" "$@"
+else
+	printf 'compute-lock: neither lockf nor flock is available\n' >&2
+	exit 69
+fi
