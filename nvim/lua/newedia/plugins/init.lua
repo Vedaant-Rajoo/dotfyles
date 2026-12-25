@@ -18,7 +18,6 @@ vim.pack.add({
 	"https://github.com/lewis6991/gitsigns.nvim",
 	{ src = "https://github.com/craftzdog/mini.diff", version = "feat/grouping" },
 	"https://github.com/esmuellert/codediff.nvim",
-	"https://github.com/linrongbin16/gitlinker.nvim",
 	{ src = "https://github.com/folke/which-key.nvim", version = vim.version.range("^3") },
 	"https://github.com/wakatime/vim-wakatime",
 	"https://github.com/zbirenbaum/copilot.lua",
