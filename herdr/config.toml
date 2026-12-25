@@ -60,8 +60,8 @@ split_horizontal = ["prefix+minus", 'prefix+"', "prefix+_"]
 goto = "prefix+u"
 open_notification_target = "prefix+shift+o"
 
-# Fuzzy project → workspace jumper. Also reachable from Fish (Ctrl-o),
-# Ghostty (cmd+s), and the CLI.
+# Fuzzy project → workspace jumper. Also reachable from Fish (Ctrl-o)
+# and the CLI.
 [[keys.command]]
 key = "prefix+f"
 type = "pane"

@@ -2,7 +2,7 @@ status is-interactive
 or return
 
 # Launch herdr-sessionizer with Ctrl-o (ctrl-f/g/r/v are taken by fzf.fish).
-# One of its launch surfaces alongside Ghostty cmd+s, prefix+f in Herdr, and the CLI.
+# One of its launch surfaces alongside prefix+f in Herdr, and the CLI.
 function _herdr_sessionizer_launch
 	herdr-sessionizer
 	commandline -f repaint

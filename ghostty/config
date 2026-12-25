@@ -30,5 +30,3 @@ keybind = alt+left=unbind
 keybind = alt+right=unbind
 keybind = super+enter=unbind
 
-# Herdr sessionizer: Cmd-s types the command at a shell prompt.
-keybind = cmd+s=text:herdr-sessionizer\r

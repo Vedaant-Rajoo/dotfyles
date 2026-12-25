@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # herdr-sessionizer — fuzzy-find a project dir and open/focus a Herdr workspace.
-# Launch surfaces: Fish Ctrl-o, Ghostty cmd+s, prefix+f inside Herdr, or direct CLI.
+# Launch surfaces: Fish Ctrl-o, prefix+f inside Herdr, or direct CLI.
 
 # shellcheck disable=SC2016 # single-quoted $v is a jq variable, not a shell one
 set -euo pipefail
