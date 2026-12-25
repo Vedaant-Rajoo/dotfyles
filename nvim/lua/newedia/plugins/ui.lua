@@ -99,8 +99,7 @@ require("incline").setup({
 })
 
 require("snacks").setup({
-	-- Hide DEBUG/TRACE, such as tobira's "is remapped" message for every
-	-- custom keymap at startup.
+	-- Hide DEBUG/TRACE messages.
 	notifier = { enabled = true, level = vim.log.levels.INFO },
 	indent = { enabled = true },
 	statuscolumn = { enabled = true },

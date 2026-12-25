@@ -217,6 +217,16 @@ map("i", "<M-L>", copilot("accept_line"), { desc = "Accept Copilot line" })
 map("i", "<M-]>", copilot("next"), { desc = "Next Copilot suggestion" })
 map("i", "<M-[>", copilot("prev"), { desc = "Previous Copilot suggestion" })
 map("i", "<C-]>", copilot("dismiss"), { desc = "Dismiss Copilot suggestion" })
+-- One switch for all AI: add any new AI plugin to `set`.
+Snacks.toggle({
+	name = "AI",
+	get = function()
+		return not require("copilot.client").is_disabled()
+	end,
+	set = function(on)
+		require("copilot.command")[on and "enable" or "disable"]()
+	end,
+}):map("<leader>a")
 
 -- Agents: paths that point an agent at the exact line.
 local function copy_path(modifier)
