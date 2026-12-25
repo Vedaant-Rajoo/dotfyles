@@ -345,6 +345,15 @@
       "skillFolderHash": "eb913f41edd594e313908dfe787d76a0bc10082f",
       "installedAt": "2026-12-20T14:57:37.297Z",
       "updatedAt": "2026-12-20T14:57:37.297Z"
+    },
+    "monid": {
+      "source": "monid-ai/plugins",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/monid-ai/plugins.git",
+      "skillPath": "plugins/monid/skills/monid/SKILL.md",
+      "skillFolderHash": "fd9b66eb2ad2fdc2a1a2b588f3e57da21b348185",
+      "installedAt": "2026-12-25T16:47:37.829Z",
+      "updatedAt": "2026-12-25T16:47:37.829Z"
     }
   },
   "dismissed": {}
