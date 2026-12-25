@@ -1,14 +1,12 @@
 require("gitsigns").setup()
 
 -- craftzdog's fork groups changes into whole hunks, the way `git diff` does.
-require("mini.diff").setup()
+require("mini.diff").setup({ view = { overlay_style = "hunk" } })
 
 require("codediff").setup({
-	-- TODO: set compact = true again once a Neovim release includes commit
-	-- dcbb99a92 ("fix(treesitter): foldminlines error after buffer is wiped in
-	-- autocmd"). Neovim 0.12.6 errors with "Invalid buffer id" when codediff's
-	-- compact mode sets foldminlines, so it starts off for now; `gc` toggles it.
-	diff = { compact = false, compact_context_lines = 8, compact_sync_folds = true },
+	diff = { compact = true, compact_context_lines = 8, compact_sync_folds = true },
+	-- The defaults, <leader>b and t, swallow <leader>bd and te.
+	keymaps = { view = { toggle_explorer = "<leader>B", toggle_layout = "<leader>T" } },
 	explorer = {
 		view_mode = "tree",
 		width = 50,

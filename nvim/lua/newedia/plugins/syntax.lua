@@ -38,6 +38,8 @@ require("nvim-treesitter").install({
 	"yaml",
 })
 
+vim.filetype.add({ extension = { mdx = "markdown" } })
+
 local group = vim.api.nvim_create_augroup("newedia_treesitter", { clear = true })
 
 -- Highlight and indent with Treesitter wherever a parser exists.
@@ -58,7 +60,8 @@ vim.api.nvim_create_autocmd("PackChanged", {
 			if not ev.data.active then
 				vim.cmd.packadd("nvim-treesitter")
 			end
-			vim.cmd("TSUpdate")
+			-- Wait: `u` quits Neovim right after the update, which would kill the build.
+			require("nvim-treesitter").update():wait(300000)
 		end
 	end,
 })

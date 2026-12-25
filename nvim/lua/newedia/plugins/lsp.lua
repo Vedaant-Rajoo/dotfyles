@@ -10,6 +10,7 @@ require("mason-tool-installer").setup({
 		"tailwindcss-language-server",
 		"css-lsp",
 		"rust-analyzer",
+		"clangd",
 		"prettier",
 		"prettierd",
 		"oxfmt",
@@ -30,5 +31,5 @@ vim.lsp.config("*", {
 	}),
 })
 
-vim.lsp.enable({ "eslint", "oxlint", "lua_ls", "cssls", "vtsls", "tailwindcss", "rust_analyzer" })
+vim.lsp.enable({ "eslint", "oxlint", "lua_ls", "cssls", "vtsls", "tailwindcss", "rust_analyzer", "clangd" })
 vim.lsp.inlay_hint.enable()

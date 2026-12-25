@@ -39,7 +39,6 @@ opt.path:append("**")
 opt.wildmode = "longest:full,full"
 opt.wildignore:append({ "*/node_modules/*", "*.o", "*.obj", "*.pyc", "*.class", "*.jar" })
 opt.swapfile = false
-opt.writebackup = false
 opt.undofile = true
 opt.updatetime = 300
 opt.timeoutlen = 500
@@ -72,8 +71,8 @@ vim.diagnostic.config({
 opt.messagesopt:append("timeout:5000")
 require("vim._core.ui2").enable({
 	msg = {
-		target = "msg",
 		targets = {
+			default = "msg",
 			typed_cmd = "cmd",
 			search_cmd = "cmd",
 			search_count = "cmd",

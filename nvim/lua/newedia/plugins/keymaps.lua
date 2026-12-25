@@ -111,13 +111,20 @@ map("n", "<leader>cl", "<cmd>checkhealth vim.lsp<cr>", { desc = "LSP info" })
 local gitsigns = require("gitsigns")
 
 -- The popup's own `q` only works inside it, so while it is open `q` in the
--- source buffer closes it too, then the mapping removes itself.
+-- source buffer closes it too, then any earlier buffer mapping comes back.
 map("n", "<leader>gb", function()
 	local buf = vim.api.nvim_get_current_buf()
 	gitsigns.blame_line(nil, function()
 		vim.schedule(function()
 			for _, win in ipairs(vim.api.nvim_list_wins()) do
 				if vim.w[win].gitsigns_preview == "blame" then
+					local previous = vim.api.nvim_buf_call(buf, function()
+						return vim.fn.maparg("q", "n", false, true)
+					end)
+					-- A second press focuses the same popup, already handled.
+					if previous.desc == "Close blame popup" then
+						return
+					end
 					map("n", "q", function()
 						pcall(vim.api.nvim_win_close, win, true)
 					end, { buffer = buf, nowait = true, desc = "Close blame popup" })
@@ -126,6 +133,11 @@ map("n", "<leader>gb", function()
 						once = true,
 						callback = function()
 							pcall(vim.keymap.del, "n", "q", { buffer = buf })
+							if previous.buffer == 1 and vim.api.nvim_buf_is_valid(buf) then
+								vim.api.nvim_buf_call(buf, function()
+									vim.fn.mapset("n", false, previous)
+								end)
+							end
 						end,
 					})
 				end

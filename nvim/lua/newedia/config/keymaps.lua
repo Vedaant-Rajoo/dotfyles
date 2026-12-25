@@ -12,6 +12,8 @@ map("n", "<C-a>", "gg<S-v>G", { desc = "Select all" })
 
 map("n", "te", "<cmd>tabedit<cr>", { desc = "New tab" })
 map("n", "<Tab>", "<cmd>tabnext<cr>", { desc = "Next tab" })
+-- Mapping <Tab> alone would also take <C-i>, the jump forward.
+map("n", "<C-i>", "<C-i>", { desc = "Jump forward" })
 map("n", "<S-Tab>", "<cmd>tabprevious<cr>", { desc = "Previous tab" })
 
 map("n", "ss", "<cmd>split<cr>", { desc = "Split below" })
